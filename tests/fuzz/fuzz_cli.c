@@ -39,7 +39,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size > MAX_INPUT) size = MAX_INPUT;
     char *buf = malloc(size + 1); assert(buf);
     memcpy(buf, data, size); buf[size] = 0;
-    char *args[MAX_ARGS + 3]; args[0] = "sf-fuzz"; args[1] = "help"; args[2] = "--quiet";
+    /* argc can reach MAX_ARGS + 3 filled tokens; keep room for argv[argc] = NULL
+       (the previous +3 array wrote one past the end at exactly 64 tokens). */
+    char *args[MAX_ARGS + 4]; args[0] = "sf-fuzz"; args[1] = "help"; args[2] = "--quiet";
     int argc = 3;
     size_t i = 0;
     while (i < size && argc < MAX_ARGS + 3) {

@@ -68,6 +68,16 @@ Corpus adicional:
 um checkpoint legado versão 8. O helper `fuzz_build_silent.h` silencia erros
 esperados somente durante `sf_build` em POSIX, preservando a saída do libFuzzer.
 
+### Regressão encontrada pelo libFuzzer no CI
+
+O primeiro run real do `fuzz_cli` encontrou UB no **harness**, não no header:
+com 64 tokens preenchidos, `args[MAX_ARGS + 3]` tinha índices `0..66`, mas
+`args[argc] = NULL` escrevia em `args[67]`. Corrigido para
+`char *args[MAX_ARGS + 4]`. O artefato minimizado (161 bytes, começa por `-`)
+foi adicionado em `corpus/cli/regression-args-boundary`. Recompilado com ASan +
+UBSan e executado com o seed de regressão + 20.000 entradas aleatórias:
+`STANDALONE FUZZ SMOKE OK`, exit 0.
+
 Smoke local Windows/ASan+UBSan:
 
 - `fuzz_depfile` com seeds `basic` e `escapes` + 40 mutações cada: exit 0;

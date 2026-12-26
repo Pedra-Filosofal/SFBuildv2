@@ -300,6 +300,12 @@ longa está configurada para GitHub Actions; precisa ser confirmada no runner.
 As migrações antigas ainda têm seeds dirigidos no CI para v8/A; versões 5/6/7/
 9/B continuam cobertas apenas pelos testes direcionados de migração.
 
+O primeiro run real de libFuzzer no CI encontrou UB no harness `fuzz_cli`
+(escrita de `argv[argc] = NULL` um índice após um array de 67 ponteiros quando
+havia 64 tokens). Corrigido para `MAX_ARGS + 4`; o artefato minimizado foi
+adicionado como seed de regressão `corpus/cli/regression-args-boundary` e o
+alvo passou ASan/UBSan com o seed + 20.000 entradas locais.
+
 ## Injeção de falhas e crash recovery (2026-12-26)
 
 `tests/faults/fault_matrix.c` compila o header real com `SF_BUILD_TEST_FAULTS`
