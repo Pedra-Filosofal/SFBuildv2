@@ -342,6 +342,14 @@ Detalhes/limites em `tests/faults/README.md`.
   (Lean/especificação → oráculo executável → CBMC/diferencial C → sistema).
   O motor especializado não executa o kernel Lean literalmente. Documento:
   `tests/formal/README.md`.
+- **Conformidade direta C↔BuildKernel:** `build_kernel_conformance.c` chama
+  funções reais `sfz_reuse_reason`, `sfz_matches`, `sfz_input_value` e
+  `sfz_default_value`; `BuildKernelExport.lean` exporta a tabela do kernel e o
+  orquestrador compara. **16 casos de Evidence + 1.620 casos de projeção,
+  0 mismatches**. A conformidade encontrou duas diferenças da especificação
+  inicial (arquivo ausente em CONTENT/EXISTS devolve marcador `stamp`) e o Lean
+  foi corrigido. Continua sendo teste exaustivo finito, não prova mecânica de
+  refinamento.
 
 ## Próximos passos previstos na refatoração
 

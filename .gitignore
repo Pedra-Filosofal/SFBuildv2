@@ -8,6 +8,7 @@ toolchains/
 *.a
 *.lib
 *.pdbs
+*.olean
 tests/**/work/
 tests/incremental/work/
 tests/cbmc/cbmc_core_generated.c

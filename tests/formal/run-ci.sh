@@ -14,6 +14,10 @@ lean tests/formal/BuildKernel.lean
 echo '== Lean: checkpoint publication/recovery =='
 lean tests/formal/Checkpoint.lean
 
+echo '== C sfz_* decision kernel vs Lean BuildKernel =='
+gcc -std=c11 -O2 -Wall -Wextra -Werror tests/formal/build_kernel_conformance.c -o "$work/build_kernel_conformance"
+python3 tests/formal/run_build_kernel_conformance.py "$work/build_kernel_conformance" "$(command -v lean)"
+
 echo '== GCC: C conformance + Python differential =='
 gcc -std=c11 -O2 -Wall -Wextra -Werror tests/formal/core_conformance.c -o "$work/core_conformance"
 "$work/core_conformance"

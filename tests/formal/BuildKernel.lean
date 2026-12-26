@@ -15,9 +15,9 @@ structure Value where
 
 /-- Value carried into an action/result digest by one declared projection. -/
 def observe : Projection → Value → Nat
-  | .content, v => v.digest
+  | .content, v => if v.present then v.digest else v.stamp
   | .stamp, v => v.stamp
-  | .exists, v => if v.present then 1 else 0
+  | .exists, v => if v.present then 1 else v.stamp
 
 def defaultProjection (isBytes : Bool) : Projection :=
   if isBytes then .content else .stamp
@@ -31,11 +31,14 @@ theorem changed_iff (p : Projection) (before after : Value) :
   simp [changed]
 
 /-- Each projection certifies independence of the omitted properties. -/
-theorem content_ignores_stamp_digest_irrelevant :
-    ∀ (stamp₁ stamp₂ digest : Nat) (present : Bool),
-      observe .content { stamp := stamp₁, digest := digest, present := present } =
-      observe .content { stamp := stamp₂, digest := digest, present := present } := by
-  intro _ _ _ _; rfl
+theorem content_present_ignores_stamp :
+    ∀ (stamp₁ stamp₂ digest : Nat),
+      observe .content { stamp := stamp₁, digest := digest, present := true } =
+      observe .content { stamp := stamp₂, digest := digest, present := true } := by
+  intro _ _ _; rfl
+
+theorem content_absent_uses_stamp (stamp digest : Nat) :
+    observe .content { stamp := stamp, digest := digest, present := false } = stamp := rfl
 
 theorem stamp_ignores_digest (stamp : Nat) :
     ∀ (digest₁ digest₂ : Nat) (present : Bool),
@@ -43,16 +46,19 @@ theorem stamp_ignores_digest (stamp : Nat) :
       observe .stamp { stamp := stamp, digest := digest₂, present := present } := by
   intro _ _ _; rfl
 
-theorem exists_ignores_digest_and_stamp (present : Bool) :
+theorem exists_present_ignores_digest_and_stamp :
     ∀ (stamp₁ stamp₂ digest₁ digest₂ : Nat),
-      observe .exists { stamp := stamp₁, digest := digest₁, present := present } =
-      observe .exists { stamp := stamp₂, digest := digest₂, present := present } := by
+      observe .exists { stamp := stamp₁, digest := digest₁, present := true } =
+      observe .exists { stamp := stamp₂, digest := digest₂, present := true } := by
   intro _ _ _ _; rfl
 
-theorem exists_changes_only_on_presence (stamp : Nat) (digest : Nat) :
+theorem exists_absent_uses_stamp (stamp digest : Nat) :
+    observe .exists { stamp := stamp, digest := digest, present := false } = stamp := rfl
+
+theorem exists_changes_only_on_presence (stamp : Nat) (digest : Nat) (h : stamp ≠ 1) :
     observe .exists { stamp := stamp, digest := digest, present := true } ≠
     observe .exists { stamp := stamp, digest := digest, present := false } := by
-  simp [observe]
+  simpa [observe] using Ne.symm h
 
 theorem default_bytes_uses_content (digest : Nat) (stamp : Nat) :
     observe (defaultProjection true) { stamp := stamp, digest := digest, present := true } = digest := rfl

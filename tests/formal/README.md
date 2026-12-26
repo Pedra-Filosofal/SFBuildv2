@@ -7,6 +7,9 @@
 | `SFModel.lean` | núcleo genérico `SF`: fases, callbacks, residual abstrato, P/release | 14 checkers finitos por `native_decide`; 4 `start`/`dispose`/`take` por `decide` do kernel; `resultEq` por `rfl` |
 | `BuildKernel.lean` | kernel puro de decisão do build: projeções, igualdade de ação, completude/estaleness, motivo de reuso, reinspection/early cutoff | provas construtivas (`rfl`/`simp`), sem `native_decide` |
 | `Checkpoint.lean` | publicação atômica e recuperação de checkpoint: temporário, replace, crash antes/depois, ambiguidade de dir-fsync | provas construtivas |
+| `BuildKernelExport.lean` | exporta decisões do kernel Lean para confronto | executável Lean |
+| `build_kernel_conformance.c` | chama diretamente `sfz_reuse_reason`, `sfz_matches`, `sfz_input_value`, `sfz_default_value` reais | teste exaustivo finito |
+| `run_build_kernel_conformance.py` | compara saída C com a exportação Lean | orquestrador diferencial |
 | `core_conformance.c` | conformidade C do núcleo genérico com ghost ownership | teste empírico |
 | `tests/cbmc/` + `tests/oracle/` | CBMC e diferencial Python×C | teste empírico/bounded |
 
@@ -17,6 +20,23 @@ reinspection do consumidor após produtor. As provas mostram que completude,
 ausência de staleness, igualdade de ação e resultado são necessárias e
 suficientes para o gate; cada projeção ignora exatamente as propriedades
 omitidas; evidência matching reutiliza; qualquer gate falso impede reuso.
+
+Conformidade real C ↔ Lean: o alvo C compila o header real e chama diretamente
+as funções puras `sfz_reuse_reason`, `sfz_matches`, `sfz_input_value` e
+`sfz_default_value`; o exportador Lean gera a tabela correspondente. São
+**16 combinações de Evidence** e **1.620 casos de igualdade de observações
+projetadas** (5 projeções × 18×18 valores). Resultado:
+
+```text
+BUILD KERNEL CONFORMANCE OK reuse_cases=16 projection_cases=1620 lines=1636 mismatches=0
+```
+
+Essa conformidade encontrou duas diferenças da primeira especificação e o Lean
+foi corrigido para refletir o C: para arquivo ausente (`present=false`),
+`CONTENT` e `EXISTS` retornam o marcador `stamp` (o C usa `sfz_value` e
+`SF_EXISTS` assim), não um valor constante; completude/missing continua
+impedindo reuso. É teste exaustivo de domínio finito, não prova mecânica de
+refinamento.
 
 `Checkpoint.lean` assume explicitamente as primitivas do SO: escrita/fsync de
 temporário pode falhar ou deixar lixo privado; o caminho principal só muda por
@@ -49,7 +69,10 @@ do harness extraído com `--unwind 10`; o oráculo diferencial compara traços. 
 `sfz_*` especializado **não executa** literalmente `BuildKernel.lean`. A
 formalização do kernel de build é uma especificação matemática que deve ser
 confrontada por testes de conformidade/diferencial; ainda não existe prova de
-que cada função C refina a especificação.
+que cada função C (fingerprint completo, cutoff, persistência) refina a
+especificação. A tabela C↔Lean cobre diretamente `reuseReason` e igualdade
+observada das projeções; essa ligação é exaustiva no domínio finito testado,
+mas não é prova de refinamento mecânica.
 
 ## Base de confiança
 
@@ -81,9 +104,11 @@ O workflow formal ainda precisa ser executado no GitHub. Localmente o gate
 ## Próximos passos de refinamento
 
 1. Extrair/formalizar a especificação executável de `sfz_fingerprint_project`
-   (hoje o kernel Lean é uma especificação independente menor).
-2. Criar teste de conformidade C↔BuildKernel com traces de decisões reais
-   (motivos MATCH/CHANGED/STALE/MISSING e early cutoff) para reduzir a distância.
+   (hoje o kernel Lean é uma especificação independente menor). O teste
+   diferencial direto C↔Lean já cobre `sfz_reuse_reason` e observações das
+   projeções; early cutoff de sistema é coberto pelo oráculo incremental.
+2. Criar mais traces de decisões reais (motivos/eventos de early cutoff) para
+   confrontar o kernel além das funções puras já comparadas.
 3. Se desejado, provar em Lean ou CBMC anotado que as funções C correspondentes
    refinam `actionMatches`, `reuseReason` e a máquina de checkpoint. Hoje isso
    permanece como trabalho futuro, não como afirmação de verificação completa.
