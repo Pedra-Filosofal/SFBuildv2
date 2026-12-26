@@ -64,6 +64,13 @@ Corpus adicional:
 - `corpus/checkpoint/{current-A,legacy-8}` — o payload v8 exercita migração;
 - `corpus/cli/{options,typos,graph}`.
 
+Seeds malformados adicionados para cobertura dirigida de wire/path:
+`certificate/bad-path-{zero-length,too-long,overrun,nul,valid-but-invalid-depname}`
+e `cache_manifest/bad-{output-count-zero,output-count-large,output-values-overrun,
+path-count-zero,path-count-large,path-count-overrun}`. Eles chegam aos guards de
+tamanho/terminador de `sfz_getpath` e aos limites de contagem do manifesto sem
+depender de mutações aleatórias.
+
 `make_wire_seeds.c` agora também extrai o payload do checkpoint atual e gera
 um checkpoint legado versão 8. O helper `fuzz_build_silent.h` silencia erros
 esperados somente durante `sf_build` em POSIX, preservando a saída do libFuzzer.
