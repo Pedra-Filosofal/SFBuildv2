@@ -85,6 +85,17 @@ int main(void) {
       SF_Profile q=(SF_Profile){.root="i_src",.state="i_state",.steps=&t,.n=1,.workers=1}; TRY_STAGE(q); }
     #undef TRY_STAGE
     sf_paths_free(&roots);
+
+    /* Native C-object policy option-dependent early returns. */
+    SF_Profile cp = {0}; SF_Options co;
+    const char *byte_list[] = {"x"};
+    const unsigned char *const local_list[] = {NULL};
+    co = (SF_Options){.bytes=byte_list,.nbytes=1}; assert(sfz_c_object_policy(&cp,&co,false)==NULL);
+    co = (SF_Options){.local=local_list}; assert(sfz_c_object_policy(&cp,&co,false)==NULL);
+    co = (SF_Options){.temporal={.assumptions=SF_TRUSTED_TIME}}; assert(sfz_c_object_policy(&cp,&co,false)==NULL);
+    co = (SF_Options){.cache=true}; assert(sfz_c_object_policy(&cp,&co,false)==NULL);
+    co = (SF_Options){0}; free((void *)sfz_c_object_policy(&cp,&co,false));
+    co = (SF_Options){0}; free((void *)sfz_c_object_policy(&cp,&co,true));
     puts("INTERNAL GUARDS OK");
     return 0;
 }

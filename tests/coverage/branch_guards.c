@@ -34,6 +34,15 @@ int main(void) {
     /* Process and filesystem argument guards. */
     SF_Process p = {0}; SF_Command c = {0}; bool done = false; int code = 0;
     assert(!sf_process_start(NULL, &p)); assert(!sf_process_start(&c, &p)); assert(!sf_process_start(&c, NULL));
+    {
+        char *pc[] = {"definitely-missing-process-tool", NULL};
+        SF_Command pc0 = {.argv=pc};
+        p.handle = 1; assert(!sf_process_start(&pc0, &p)); p.handle = 0;
+        SF_Command pcerr = {.argv=pc, .stderr_to_stdout=true, .err="err-file"};
+        assert(!sf_process_start(&pcerr, &p));
+        SF_Command pcsame = {.argv=pc, .out="same-file", .err="same-file"};
+        assert(!sf_process_start(&pcsame, &p));
+    }
     assert(!sf_process_wait(NULL, &code)); assert(!sf_process_wait(&p, NULL));
     assert(!sf_process_poll(NULL, &done, &code)); assert(!sf_process_poll(&p, NULL, &code)); assert(!sf_process_poll(&p, &done, NULL));
     assert(!sf_run(NULL)); assert(!sf_pipeline(NULL, 1)); assert(!sf_pipeline(NULL, 0));
@@ -44,10 +53,12 @@ int main(void) {
     assert(sf_copy_tree("missing-tree", "../escape") == SF_ERROR);
     assert(!sf_remove_tree(NULL)); assert(!sf_remove_tree("")); assert(!sf_remove_tree("../escape"));
     SF_Paths paths = {0}; assert(!sf_sources(NULL, NULL, false, &paths)); assert(!sf_sources("missing-root", NULL, false, &paths));
+    SF_Paths badpaths = {(char **)1, 0, 0}; assert(!sf_sources("g_src", NULL, false, &badpaths));
+    badpaths = (SF_Paths){NULL, 1, 0}; assert(!sf_sources("g_src", NULL, false, &badpaths));
     sf_paths_free(&paths); sf_paths_free(NULL);
     assert(!sf_chdir(NULL)); assert(!sf_chdir("definitely-missing-dir"));
     char *cwd = sf_cwd(); assert(cwd); free(cwd);
-    assert(!sf_env_set(NULL, "x")); assert(!sf_env_set("SF_COVER_VALID", 'x' ? NULL : NULL) || true);
+    assert(!sf_env_set(NULL, "x")); assert(!sf_env_set("BAD=NAME", "x"));
     assert(!sf_env_set("", "x") || sf_env_get("") == NULL);
     char *tool = sf_find_tool("definitely-missing-tool-xyz"); assert(!tool);
 
