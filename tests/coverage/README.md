@@ -1,17 +1,25 @@
 # Cobertura quantificada
 
-`run_coverage.py` compila o header real com `gcc --coverage -O0 -g` em cinco
-programas independentes, executa todos e faz a **união por linha e por branch**
-dos relatórios `gcov -b -c -p`. Não requer lcov; só GCC/gcov e Python.
+`run_coverage.py` compila o header real com `gcc --coverage -O0 -g` em programas
+independentes, executa todos e faz a **união por linha e por branch** dos
+relatórios `gcov -b -c -p`. Não requer lcov; só GCC/gcov e Python.
 
 Programas instrumentados:
 
-1. suíte legada `test_v2.c` (processos auxiliares do próprio executável também
-   gravam gcda e são agregados pelo gcov);
+1. suíte legada `test_v2.c` — processos auxiliares do próprio executável também
+   gravam gcda e são agregados pelo gcov;
 2. oráculo incremental `differential_oracle.c` — cenários estendidos + 2 seeds×4 steps;
 3. matriz de falhas/crash `fault_matrix.c`;
 4. `core_conformance.c` do núcleo genérico;
-5. receita CLI real instrumentada — `plan`, `build -k --group-output`,
+5. `branch_guards.c` — sondas de entradas inválidas para ramos de validação de
+   API pública e de opções: ponteiros nulos, comandos inválidos, combinações
+   ilegais de `SF_Options`, perfis, native projects, verify/certify/watch e
+   validações de `SF_Unit`/`SF_NativeTarget`;
+6. replay determinístico dos sete alvos de fuzz pelo `standalone_driver`:
+   certificate (500 iterações), cache_manifest (500), dep_json (2.000),
+   depfile (100, com helper real), msvc_json (100, com helper real),
+   checkpoint (500), cli (5.000), mais os seeds versionados de cada corpus;
+7. receita CLI real instrumentada — `plan`, `build -k --group-output`,
    `graph --current --local`, `build --explain`, mudança de config e `clean`.
 
 ## Resultado Windows/GCC 16.2 — 2026-12-26
@@ -20,12 +28,20 @@ Relatório estruturado: [`windows-gcc.json`](windows-gcc.json).
 
 | Programa | Linhas do header | Branches tomados |
 |---|---:|---:|
-| legado `test_v2.c` | 3.980 / 6.119 = **65,04%** | 3.273 / 6.464 = 50,63% |
+| legado `test_v2.c` | 3.980 / 6.119 = 65,04% | 3.273 / 6.464 = 50,63% |
 | incremental oracle | 2.010 / 6.119 = 32,85% | 1.429 / 6.464 = 22,11% |
 | fault matrix | 2.077 / 6.137 = 33,84% | 1.506 / 6.492 = 23,20% |
 | core conformance | 88 / 6.119 = 1,44% | 59 / 6.464 = 0,91% |
+| **api branch guards** | **1.674 / 6.119 = 27,36%** | **1.182 / 6.464 = 18,29%** |
+| fuzz_certificate replay | 297 / 6.119 | 138 / 6.464 |
+| fuzz_cache_manifest replay | 323 / 6.119 | 148 / 6.464 |
+| fuzz_dep_json replay | 81 / 6.119 | 57 / 6.464 |
+| fuzz_depfile replay | 1.643 / 6.119 | 1.029 / 6.464 |
+| fuzz_msvc_json replay | 1.714 / 6.119 | 1.104 / 6.464 |
+| fuzz_checkpoint replay | 1.080 / 6.119 | 719 / 6.464 |
+| fuzz_cli replay | 162 / 6.119 | 150 / 6.464 |
 | CLI recipe | 2.683 / 6.119 = 43,85% | 2.005 / 6.464 = 31,02% |
-| **união** | **4.387 / 6.137 = 71,48%** | **3.677 / 6.492 = 56,64%** |
+| **união** | **4.568 / 6.137 = 74,43%** | **3.952 / 6.492 = 60,87%** |
 
 A união considera uma linha coberta se qualquer programa executou a linha;
 branch é coberto se qualquer programa o tomou. O total de linhas/branches
@@ -33,19 +49,32 @@ diverge ligeiramente porque `fault_matrix.c` compila com
 `SF_BUILD_TEST_FAULTS`, adicionando 18 linhas de hook ao header. Código específico
 Windows está presente nos números desta execução.
 
+### Evolução desde o primeiro baseline
+
+| Métrica | Primeiro baseline (5 programas) | Após guards + replay de fuzz |
+|---|---:|---:|
+| Linhas | 4.387 / 6.137 = 71,48% | **4.568 / 6.137 = 74,43%** |
+| Branches | 3.677 / 6.492 = 56,64% | **3.952 / 6.492 = 60,87%** |
+| Branches ganhos | — | **+275 (+4,23 p.p.)** |
+| Linhas ganhas | — | **+181 (+2,95 p.p.)** |
+
+O teste legado isolado permanece 65,04% de linhas; a diferença principal para a
+união vem agora de branch_guards e do replay dos parsers/fuzzers.
+
 ## Interpretação
 
-- Cobertura de **linhas 71,48%** é razoável para um único header com backends
+- Cobertura de **linhas 74,43%** é razoável para um único header com backends
   Linux/macOS/Windows, distribuição, cache e explicação; **não** significa que
-  71% dos comportamentos contractuais estão provados.
-- Cobertura de **branches 56,64%** mostra que ainda há muitos caminhos de erro,
-  plataforma e combinações que a suíte atual não executa. É uma métrica de
-  lacuna, não um selo de qualidade.
-- Cobertura de linha do teste legado sozinho (65,04%) confirma que os outros
-  harnesses adicionam ~6,4 pontos percentuais de linhas do header.
-- Instrumentação `-O0` e apenas GCC/Windows: números Linux/macOS podem variar
-  por `#ifdef`. O workflow de cobertura roda em Ubuntu e publica o JSON
-  equivalente como artefato.
+  74% dos comportamentos contractuais estão provados.
+- Cobertura de **branches 60,87%** melhorou de 56,64%, mas ainda mostra muitos
+  caminhos de erro, plataforma e combinações que a suíte atual não executa. É
+  uma métrica de lacuna, não um selo de qualidade.
+- `branch_guards.c` adiciona 1.674 linhas e 1.182 branches únicos cobertos;
+  replay de fuzz parsers cobre caminhos que os testes direcionados não atingem.
+- A cobertura de branches do Windows não inclui caminhos `#ifndef _WIN32`; o
+  workflow Linux pode gerar números diferentes por `#ifdef`.
+- Instrumentação `-O0` e apenas GCC. O workflow de cobertura roda em Ubuntu e
+  publica `coverage-summary.json` como artefato.
 
 Execução:
 

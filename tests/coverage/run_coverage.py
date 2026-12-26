@@ -95,7 +95,36 @@ def main():
         run([str(exe)], cwd=d)
         collect("core", d)
 
-        # 5. Instrumented CLI recipe: plan/build/graph/explain/rebuild/clean.
+        # 5. Invalid-input contract probes for public API validation branches.
+        d = temp / "guards"; d.mkdir(); exe = d / ("branch_guards" + SUFFIX)
+        compile_cov(gcc, ROOT / "tests/coverage/branch_guards.c", exe)
+        run([str(exe)], cwd=d)
+        collect("api_guards", d)
+
+        # 6. Deterministic fuzz-corpus/random replay through the standalone drivers.
+        helper = temp / ("payload_helper" + SUFFIX)
+        run([gcc, "-std=c11", "-O2", str(ROOT / "tests/fuzz/payload_helper.c"), "-o", str(helper)])
+        fuzz_runs = [
+            ("fuzz_certificate", 500, False),
+            ("fuzz_cache_manifest", 500, False),
+            ("fuzz_dep_json", 2000, False),
+            ("fuzz_depfile", 100, True),
+            ("fuzz_msvc_json", 100, True),
+            ("fuzz_checkpoint", 500, False),
+            ("fuzz_cli", 5000, False),
+        ]
+        for name, iterations, needs_helper in fuzz_runs:
+            d = temp / name; d.mkdir(); exe = d / (name + SUFFIX)
+            run([gcc, "-std=c11", "-O0", "-g", "--coverage", "-DSF_FUZZ_STANDALONE",
+                 "-I", str(ROOT), str(ROOT / "tests/fuzz" / (name + ".c")), "-o", str(exe)])
+            env = os.environ.copy(); env["SF_FUZZ_SMOKE_ITERS"] = str(iterations)
+            if needs_helper: env["SF_FUZZ_HELPER"] = str(helper)
+            corpus_dir = ROOT / "tests/fuzz/corpus" / name.removeprefix("fuzz_")
+            seeds = sorted(str(p) for p in corpus_dir.iterdir() if p.is_file())
+            run([str(exe), str(d)] + seeds, cwd=d, env=env)
+            collect(name, d)
+
+        # 7. Instrumented CLI recipe: plan/build/graph/explain/rebuild/clean.
         d = temp / "recipe"; d.mkdir(); (d / "src").mkdir()
         header = str(ROOT / "sf_build_v2.h").replace("\\", "/")
         (d / "recipe.c").write_text('#define SF_BUILD_IMPLEMENTATION\n#include "' + header + '"\nint main(int argc, char **argv) { return sf_project_main(argc, argv, (SF_Project){.workers=2}); }\n', encoding="ascii")

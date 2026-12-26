@@ -372,10 +372,13 @@ Detalhes/limites em `tests/faults/README.md`.
 ## Cobertura quantificada
 
 `tests/coverage/run_coverage.py` instrumenta GCC `--coverage -O0`, executa suíte
-legada, oráculo incremental, matriz de falhas, core conformance e receita CLI
-real, e faz união de linhas/branches pelo gcov. No Windows/GCC 16.2:
+legada, oráculo incremental, matriz de falhas, core conformance, `branch_guards`
+de entradas inválidas, replay dos sete alvos de fuzz e receita CLI real, e faz
+união de linhas/branches pelo gcov. No Windows/GCC 16.2:
 
-- união: **4.387/6.137 linhas = 71,48%**; **3.677/6.492 branches = 56,64%**;
+- união: **4.568/6.137 linhas = 74,43%**; **3.952/6.492 branches = 60,87%**;
+- ganho sobre o primeiro baseline: **+181 linhas / +275 branches**;
+- `branch_guards.c`: 1.674 linhas e 1.182 branches únicos cobertos;
 - teste legado isolado: 65,04% de linhas / 50,63% de branches;
 - relatório estruturado: `tests/coverage/windows-gcc.json`;
 - interpretação e metodologia: `tests/coverage/README.md`.
