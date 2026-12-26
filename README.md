@@ -243,12 +243,19 @@ O workflow `.github/workflows/portability.yml` define:
 Os scripts POSIX foram adaptados para o layout `tests/legacy` (resolvem o header
 na raiz) e `tests/incremental/run-oracle.sh` foi criado para os runners Unix.
 
-**Ainda não executado:** não há remote GitHub configurado nem credenciais de
-push nesta sessão; portanto o workflow ainda não produziu runs reais. Valgrind
-não faz parte do workflow (é Linux-only e foi cancelado por decisão do usuário).
-Próximo passo: criar o repositório no GitHub, adicionar o remote e dar push na
-branch `main`; depois acompanhar/ajustar os jobs Linux, macOS e MSVC conforme os
-logs reais.
+**Execução real confirmada pelo usuário (2026-12-26):** o workflow passou nos
+três conjuntos de runners — Linux (GCC e Clang, incluindo sanitizers),
+macOS Apple Clang e Windows MSVC. O primeiro run macOS encontrou uma falha do
+harness (`sf_copy_file` recebia `argv[0]` através do symlink `/var` →
+`/private/var`); corrigido em `f837b42`, sem afrouxar a rejeição de symlinks do
+produto, e o rerun passou. Valgrind não faz parte do workflow (é Linux-only e
+foi cancelado por decisão do usuário).
+
+Cobertura de ambientes agora comprovada em runners reais: Linux GCC/Clang,
+ASan/UBSan no Linux, macOS Apple Clang e Windows MSVC real. Ainda não validado
+em CI: SSH/distribuição remota real, fuzzers dos parsers, TSan nativo no Linux
+(o laboratório local anterior permanece como evidência separada) e benchmarks
+da versão final.
 
 ## Próximos passos previstos na refatoração
 
