@@ -19,7 +19,7 @@
 
 static void put(const char *path, const char *text) {
     FILE *f = fopen(path, "wb"); assert(f);
-    assert(!fputs(text, f)); assert(!fclose(f));
+    assert(fputs(text, f) >= 0); assert(!fclose(f));
 }
 static void copy_file(const char *src, const char *dst) {
     FILE *a=fopen(src,"rb"); assert(a); FILE *b=fopen(dst,"wb"); assert(b);
@@ -31,7 +31,8 @@ static long file_size(const char *path) {
     FILE *f=fopen(path,"rb"); assert(f);
     assert(!fseek(f,0,SEEK_END)); long n=ftell(f); assert(!fclose(f)); return n;
 }
-typedef struct { size_t pending, reused, starts, reuses; unsigned coord; SF_Reason reason; } Watch;
+typedef struct { size_t pending, reused, starts, reuses; unsigned coord; SF_Reason reason;
+                 char path[160]; } Watch;
 static void watch_event(void *u, const SF_Event *e) {
     Watch *w = u;
     if (e->kind == SF_EVENT_EXPLAIN) {
@@ -39,6 +40,9 @@ static void watch_event(void *u, const SF_Event *e) {
         if (e->result == SF_REUSED) w->reused++;
         w->coord = e->explanation ? (unsigned)e->explanation->coordinate : 0;
         w->reason = e->reason;
+        w->path[0] = 0;
+        if (e->explanation && e->explanation->path)
+            snprintf(w->path, sizeof w->path, "%s", e->explanation->path);
     } else if (e->kind == SF_EVENT_START) w->starts++;
     else if (e->kind == SF_EVENT_REUSE) w->reuses++;
 }
@@ -109,11 +113,11 @@ static void namespace_stability(void) {
     use_watch(&w);
     assert(sf_project_build(p,(SF_Options){0}) == SF_EXECUTED);
     assert(w.starts <= 1);
-    /* A new header-like name still changes lookup namespace conservatively. */
+    /* A never-seen basename is unrelated until some task includes it. */
     put("rs-ns-src/new.h", "#define NEW_VALUE 1\n");
     use_watch(&w);
-    assert(sf_project_build(p,(SF_Options){0}) == SF_EXECUTED);
-    assert(w.starts == 2);
+    assert(sf_project_build(p,(SF_Options){0}) == SF_REUSED);
+    assert(w.starts == 0);
     sf_set_observer(old); free(cc);
 }
 static void environment_attribution(void) {
@@ -159,6 +163,12 @@ static void compact_checkpoint(void) {
     assert(n > 0 && n < 600000);
     assert(sf_build(&p,(SF_Options){0}) == SF_REUSED);
     assert(sf_build(&p,(SF_Options){0}) == SF_REUSED);
+    /* Shared group components remain usable for last-entry explanation. */
+    put(deps[ND - 1], "changed");
+    Watch cw; SF_Observer co=sf_set_observer((SF_Observer){.user=&cw,.event=watch_event}); memset(&cw,0,sizeof cw);
+    assert(sf_build(&p,(SF_Options){.explain=true}) == SF_EXECUTED);
+    assert(cw.coord == SF_COORD_DISCOVERY && strstr(cw.path, "d1023"));
+    sf_set_observer(co);
     for (int i=0;i<NT;i++) free(argvs[i]);
     free(argvs); free(outv); free(steps);
 }
@@ -169,7 +179,7 @@ int main(int argc, char **argv) {
         FILE *f=fopen(argv[3],"wb"); assert(f);
         fprintf(f,"sf: %s",argv[4]);
         for (int i=5;i<argc;i++) fprintf(f," %s",argv[i]);
-        fputs("\n",f); assert(!fclose(f)); return 0;
+        assert(fputs("\n",f) >= 0); assert(!fclose(f)); return 0;
     }
     assert(argc >= 1 && argv[0] && argv[0][0]);
     executable_arg = argv[0];

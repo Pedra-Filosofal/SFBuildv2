@@ -1,4 +1,4 @@
-# Regressões de campo
+# Regressões de campo e backlog
 
 `reported_fixes.c` reproduz os oito problemas relatados na revisão de campo:
 
@@ -33,3 +33,44 @@ gcc -std=c11 -O1 -g -I C:\Dev\SFBuildv2 tests\regression\reported_fixes.c -o rep
 O teste cria diretórios próprios no cwd e deve ser executado em um diretório
 temporário vazio. Ele usa o próprio executável como helper de receita C e não
 inicia servidores nem toca em estado externo ao diretório de execução.
+
+## Backlog SF-001..SF-006
+
+`backlog_fixes.c` cobre:
+
+- **SF-001:** includes `"data"`, `"data.txt"` e `"data.cfg"` resolvidos em
+  fallback; um homônimo criado em `src/` muda a resolução e o executável passa
+  de 1 para 2, inclusive com `--cache-objects`. O namespace E/F persiste o
+  conjunto de basenames conhecidos; novos basenames irrelevantes são ignorados
+  e uma sombra com basename já conhecido invalida, sem lista de extensões.
+- **SF-003:** 32 tarefas com 1.023 dependências comuns + 1 exclusiva cada geram
+  checkpoint válido (<1 MB) e três builds consecutivos (execução + dois reuses).
+  Validação ampliada local: 1.500 tarefas/1.024 dependências idênticas e
+  1.500 tarefas/1.023 comuns+1 exclusiva passaram; o segundo caso gerou
+  **31.552.830 bytes** (antes excedia 64 MiB).
+- **SF-004:** grupos de descoberta são arrays imutáveis possuídos uma vez pelo
+  grupo; tarefas guardam referência + índice hash. O teste de checkpoint
+  compartilhado exercita `--explain` depois de recarregar e alterar a última
+  dependência. Medição load-only Windows (1500×1024 idênticas): pico RSS
+  **76,5 MB → 18,6 MB**.
+- **SF-005:** `SF_Project.environment` aceita projeção (`NULL` = conservador,
+  lista vazia = nenhuma variável, lista = somente as nomeadas). O digest é
+  cacheado por época/política; teste confirma que variável omitida não
+  recompila, a selecionada recompila e o modo padrão continua conservador.
+- **SF-006:** `benchmark_diagnostics.c` testa 2.000..64.000 entradas, consulta
+  atual e histórica O(1) amortizado, e alteração da última entrada. Saída
+  observada (ms CPU, relógio com resolução de 1 ms):
+
+```
+entries insert_ms current_lookup_ms old_index_build_ms old_lookup_ms
+2000    0.000     0.000             0.000              0.000
+4000    1.000     0.000             0.000              0.000
+8000    1.000     0.000             0.000              0.000
+16000   1.000     0.000             1.000              0.000
+32000   3.000     1.000             0.000              1.000
+64000   6.000     1.000             1.000              1.000
+```
+
+SF-002 é coberto em `reported_fixes.c`: `put()` usa `fputs(...) >= 0`; escrita
+de depfile também verifica retorno. A suíte `run.sh` compila e executa os dois
+programas.

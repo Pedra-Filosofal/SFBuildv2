@@ -376,11 +376,11 @@ legada, oráculo incremental, matriz de falhas, core conformance, `branch_guards
 de entradas inválidas, replay dos sete alvos de fuzz e receita CLI real, e faz
 união de linhas/branches pelo gcov. No Windows/GCC 16.2:
 
-- união: **4.879/6.278 linhas = 77,72%**; **4.310/6.686 branches = 64,46%**;
-- ganho sobre o primeiro baseline: **+492 linhas / +633 branches**;
-- `branch_guards.c`: 1.863 linhas e 1.309 branches únicos cobertos;
-- `internal_guards.c`: 453 linhas e 384 branches únicos (validation white-box);
-- teste legado isolado: 65,34% de linhas / 50,77% de branches;
+- união: **5.084/6.519 linhas = 77,99%**; **4.486/6.996 branches = 64,12%**;
+- ganho sobre o primeiro baseline: **+697 linhas / +809 branches**;
+- `branch_guards.c`: 1.886 linhas e 1.315 branches únicos cobertos;
+- `internal_guards.c`: 457 linhas e 384 branches únicos (validation white-box);
+- teste legado isolado: 65,41% de linhas / 50,20% de branches;
 - relatório estruturado: `tests/coverage/windows-gcc.json`;
 - interpretação e metodologia: `tests/coverage/README.md`.
 
@@ -397,8 +397,9 @@ Regressões dedicadas em `tests/regression/reported_fixes.c` (CI Linux/macOS):
   Checkpoints A/B antigos continuam legíveis. Um build de 64 tarefas × 1.024
   dependências gera ~94 KB em vez de ~2,9 MB só de diagnósticos.
 - **Namespace estável:** o hash de lookup não inclui mais mtime/ctime/inode de
-  diretório; arquivos irrelevantes como `.txt` não invalidam o projeto, mas
-  novos headers/fontes relevantes continuam invalidando.
+  diretório; arquivos com basename novo e não referenciado como `.txt` não
+  invalidam o projeto, mas sombras de includes com basename já conhecido
+  continuam invalidando (incluindo extensão arbitrária; ver SF-001 abaixo).
 - **Sem acesso nulo:** `sfz_free` suporta `tasks == NULL` após falha inicial de
   `sfz_declare`; `sf_inspect`, `sf_clean` e `sf_analyze` com `workers=0` são
   cobertos sem UBSan.
@@ -415,3 +416,31 @@ Regressões dedicadas em `tests/regression/reported_fixes.c` (CI Linux/macOS):
 - **Scheduler POSIX:** Linux usa `pidfd_open`+`poll` e macOS/BSD usa `kqueue`;
   o fallback de polling, quando o kernel não suporta esses recursos, é
   progressivamente espaçado.
+
+## Backlog SF-001..SF-006 (2026-12-26)
+
+- **SF-001:** removido o filtro fixo de extensões do namespace. Checkpoints E/F
+  persistem o conjunto de basenames conhecidos; novo basename irrelevante é
+  ignorado, mas um homônimo (`data`, `data.txt`, `data.cfg`) em diretório de
+  maior prioridade invalida corretamente. Testado com cache de objetos.
+- **SF-002:** `fputs` é verificado por `>= 0` em `put()` e na escrita de depfile
+  da regressão; não há mais suposição de retorno zero.
+- **SF-003:** o formato E/F interna componentes de descoberta em um dicionário
+  global de registros e usa referências uint32 por grupo. Quando o volume
+  auxiliar excede o orçamento de 16 MiB, a seção de diagnósticos é omitida
+  inteira e o checkpoint essencial ainda é publicado. Cenários 1500×1024
+  idênticos e 1500×(1023+1 exclusiva) passaram; este último gerou 31,55 MB.
+- **SF-004:** `sfz_Group.old_comp` possui uma única cópia imutável dos
+  componentes de descoberta; tarefas usam `old_shared` + índice hash. A carga
+  de 1500×1024 caiu de pico RSS 76,5 MB para 18,6 MB (medição load-only).
+- **SF-005:** `SF_Project.environment` permite projeção explícita para todas as
+  tarefas; `NULL` mantém o padrão conservador, lista vazia exclui todas e lista
+  nomeada observa só as escolhidas. O digest do ambiente é cacheado por
+  época/política e a atribuição continua em `SF_COORD_ENVIRONMENT`.
+- **SF-006:** índices hash para componentes atuais, históricos locais e
+  compartilhados por grupo; `sfz_comp_find`/`sfz_explain_changed` não fazem
+  mais varredura linear. Benchmark 2k..64k entradas em
+  `tests/regression/benchmark_diagnostics.c` (64k: inserção ~6 ms, consulta
+  atual/histórica ~1 ms) e troca da última entrada validada.
+- Regressões novas em `tests/regression/backlog_fixes.c`; `run.sh` executa
+  as duas suítes.
