@@ -281,6 +281,22 @@ com o header atual. Relatório detalhado e comandos em
 Limitação: TCG single-vCPU não substitui hardware nativo; Valgrind rodou nos
 harnesses de núcleo/incremental; SSH foi loopback dentro da mesma VM.
 
+## Fuzzing dos parsers (primeira onda)
+
+Workflow `.github/workflows/fuzz.yml` no runner Ubuntu com Clang
+`-fsanitize=fuzzer,address,undefined`, 90 s por alvo e corpus versionado:
+`fuzz_certificate`, `fuzz_cache_manifest`, `fuzz_dep_json` (detalhes e limites
+em `tests/fuzz/README.md`). Smoke local Windows com driver determinístico
+standalone sob ASan/UBSan: 20.000 entradas aleatórias por alvo, mais seeds
+válidos certificado/cache, todos `STANDALONE FUZZ SMOKE OK`.
+
+Cobertura desta onda: leitura semântica de certificados, decoder de manifesto
+de cache e camada wire/path compartilhada; decoder lexical de strings JSON com
+escapes UTF-16. Ainda fora: fuzzing do parser semântico externo de
+dependências MSVC, `sfz_depfile` completo, CLI e decoder semântico completo de
+checkpoints/migrações. Esses pontos exigem contexto de build/CLI mínimo e
+permanecem como próxima iteração.
+
 ## Próximos passos previstos na refatoração
 
 1. Oráculo executável independente (Python já instalado) e gerador de traces por
