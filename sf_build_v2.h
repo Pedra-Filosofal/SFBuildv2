@@ -2816,6 +2816,9 @@ static bool sfz_wire_done(sfz_Wire *w, bool ok) {
 #endif
     return ok;
 }
+#ifndef SFZ_CHECKPOINT_LIMIT
+#define SFZ_CHECKPOINT_LIMIT (64u * 1024u * 1024u)
+#endif
 /* Batch serialized fields before hashing and writing. The wire bytes and
    checksum are unchanged; failed batches never reach publication. */
 typedef struct {
@@ -2836,7 +2839,7 @@ static void sfz_flush(sfz_Writer *w) {
 static void sfz_write(sfz_Writer *w, const void *p, size_t n) {
     if (!w->ok)
         return;
-    if (n > 64u * 1024u * 1024u - 32u - w->total) {
+    if (n > SFZ_CHECKPOINT_LIMIT - 32u - w->total) {
         w->ok = false;
         return;
     }
@@ -3967,17 +3970,22 @@ static bool sfz_env_digest(sfz_Build *b, const char *const *row, sfz_Digest out)
         memcpy(out, b->env_default, 32);
         return true;
     }
-    for (size_t i = 0; i < b->env_cache_n; i++)
-        if (b->env_cache[i].row == row) {
+    for (size_t i = 0; i < b->env_cache_n; i++) {
+        const char *const *a = b->env_cache[i].row;
+        const char *const *c = row;
+        while (*a && *c && !strcmp(*a, *c)) { a++; c++; }
+        if (!*a && !*c) {
             memcpy(out, b->env_cache[i].digest, 32);
             return true;
         }
+    }
+    const char *const *key = row; /* preserve the start, not the terminator */
     sf_priv_Hash h = sf_priv_hash_init();
-    for (; *row; row++) {
-        if (!**row || strchr(*row, '='))
+    for (; *key; key++) {
+        if (!**key || strchr(*key, '='))
             return false;
-        const char *value = sfz_effective_env(b, *row);
-        sfz_text(&h, *row);
+        const char *value = sfz_effective_env(b, *key);
+        sfz_text(&h, *key);
         sfz_num(&h, value != NULL);
         if (value)
             sfz_text(&h, value);
@@ -5486,7 +5494,7 @@ static bool sfz_load(sfz_Build *b, bool clean) {
     SF_Result found = sfz_product(b->p->state, &st);
     if (found == SF_PENDING)
         return true;
-    if (found != SF_REUSED || st.st_size < 45 || st.st_size > 64 * 1024 * 1024)
+    if (found != SF_REUSED || st.st_size < 45 || st.st_size > SFZ_CHECKPOINT_LIMIT)
         return false;
     int fd = sf_priv_open_read(b->p->state);
     if (fd < 0)
@@ -5912,8 +5920,24 @@ static uint32_t sfz_cdict_intern(sfz_CDict *d, const sfz_Comp *c) {
         return (uint32_t)d->n;
     }
 }
+#ifndef SFZ_DIAGNOSTIC_BUDGET
 #define SFZ_DIAGNOSTIC_BUDGET (16u * 1024u * 1024u)
+#endif
 #define SFZ_DIAGNOSTIC_MAX_RAW 1700000u
+/* Effective auxiliary budget after reserving checksum, namespace field and
+   the four-byte zero marker for an omitted diagnostic section. */
+static size_t sfz_diagnostic_room(size_t written, size_t namespace_bytes) {
+    if (SFZ_CHECKPOINT_LIMIT < 32) return 0;
+    size_t payload_limit = SFZ_CHECKPOINT_LIMIT - 32;
+    if (written >= payload_limit) return 0;
+    size_t available = payload_limit - written;
+    if (namespace_bytes > available) return 0;
+    size_t reserved = namespace_bytes;
+    if (available - reserved < 4) return 0;
+    reserved += 4;
+    size_t room = available - reserved;
+    return room < SFZ_DIAGNOSTIC_BUDGET ? room : SFZ_DIAGNOSTIC_BUDGET;
+}
 static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
     char *tmp;
     FILE *f = sfz_stage(b->p->state, &tmp);
@@ -5998,7 +6022,17 @@ static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
     }
     for (size_t g = 1; g <= group_count; g++)
         if (rep[g]) total_raw += sfz_save_disc_n(sfz_save_parts(rep[g]));
-    bool diag = total_raw <= SFZ_DIAGNOSTIC_MAX_RAW && task_bytes <= SFZ_DIAGNOSTIC_BUDGET;
+    /* Reserve the checksum (32), namespace list and the zero marker when
+       diagnostics are omitted. The budget is the remaining payload space,
+       never an independent 16 MiB allowance. */
+    size_t ns_bytes = 4;
+    for (size_t i = 0; i < b->ns_cur.n; i++) {
+        size_t len = strlen(b->ns_cur.v[i]);
+        if (!len || len > 65536) { w.ok = false; break; }
+        ns_bytes += 4 + len;
+    }
+    size_t effective_budget = sfz_diagnostic_room(w.total, ns_bytes);
+    bool diag = total_raw <= SFZ_DIAGNOSTIC_MAX_RAW && task_bytes <= effective_budget;
     sfz_CDict dict = {0};
     uint32_t **gids = NULL;
     size_t *gn = NULL, total_refs = 0;
@@ -6020,7 +6054,7 @@ static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
             total_refs += n;
         }
         size_t estimate = task_bytes + 4 + dict.n * 44 + 4 + group_count * 4 + total_refs * 4;
-        if (estimate > SFZ_DIAGNOSTIC_BUDGET) diag = false;
+        if (estimate > effective_budget || estimate > SFZ_DIAGNOSTIC_BUDGET) diag = false;
     }
     if (!diag)
         sfz_write32(&w, 0);
@@ -7400,6 +7434,10 @@ static bool sfz_accept(sfz_Build *b, sfz_Digest global) {
             return sf_priv_error("session changed", f->path);
     }
     /* Phase: Check demanded task results and accumulate accepted identities. */
+    /* Acceptance is an independent observation epoch: never reuse digests
+       cached during admission, because the inherited environment may change. */
+    b->env_cache_n = 0;
+    b->env_default_ready = false;
     sf_priv_Hash h;
     if (!b->partial) {
         h = sf_priv_hash_init();

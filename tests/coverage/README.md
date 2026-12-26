@@ -36,22 +36,22 @@ Relatório estruturado: [`windows-gcc.json`](windows-gcc.json).
 
 | Programa | Linhas do header | Branches tomados |
 |---|---:|---:|
-| legado `test_v2.c` | 4.252 / 6.501 = 65,41% | 3.498 / 6.968 = 50,20% |
-| incremental oracle | 2.147 / 6.501 = 33,03% | 1.525 / 6.968 = 21,89% |
-| fault matrix | 2.221 / 6.519 = 34,07% | 1.616 / 6.996 = 23,10% |
-| core conformance | 88 / 6.501 = 1,35% | 59 / 6.968 = 0,85% |
-| **api branch guards** | **1.886 / 6.501 = 29,01%** | **1.315 / 6.968 = 18,87%** |
-| **internal guards** | **457 / 6.501 = 7,03%** | **384 / 6.968 = 5,51%** |
-| **wire guards** | **70 / 6.501 = 1,08%** | **47 / 6.968 = 0,67%** |
-| fuzz_certificate replay | 314 / 6.501 | 158 / 6.968 |
-| fuzz_cache_manifest replay | 323 / 6.501 | 152 / 6.968 |
-| fuzz_dep_json replay | 81 / 6.501 | 57 / 6.968 |
-| fuzz_depfile replay | 1.786 / 6.501 | 1.106 / 6.968 |
-| fuzz_msvc_json replay | 1.858 / 6.501 | 1.181 / 6.968 |
-| fuzz_checkpoint replay | 1.231 / 6.501 | 903 / 6.968 |
-| fuzz_cli replay | 162 / 6.501 | 150 / 6.968 |
-| CLI recipe | 2.999 / 6.501 = 46,13% | 2.294 / 6.968 = 32,92% |
-| **união** | **5.084 / 6.519 = 77,99%** | **4.486 / 6.996 = 64,12%** |
+| legado `test_v2.c` | 4.274 / 6.523 = 65,52% | 3.512 / 6.990 = 50,24% |
+| incremental oracle | 2.162 / 6.523 = 33,14% | 1.530 / 6.990 = 21,89% |
+| fault matrix | 2.236 / 6.541 = 34,18% | 1.621 / 7.018 = 23,10% |
+| core conformance | 88 / 6.523 = 1,35% | 59 / 6.990 = 0,84% |
+| **api branch guards** | **1.886 / 6.523 = 28,91%** | **1.315 / 6.990 = 18,81%** |
+| **internal guards** | **457 / 6.523 = 7,01%** | **384 / 6.990 = 5,49%** |
+| **wire guards** | **70 / 6.523 = 1,07%** | **47 / 6.990 = 0,67%** |
+| fuzz_certificate replay | 314 / 6.523 | 158 / 6.990 |
+| fuzz_cache_manifest replay | 323 / 6.523 | 152 / 6.990 |
+| fuzz_dep_json replay | 81 / 6.523 | 57 / 6.990 |
+| fuzz_depfile replay | 1.804 / 6.523 | 1.114 / 6.990 |
+| fuzz_msvc_json replay | 1.875 / 6.523 | 1.188 / 6.990 |
+| fuzz_checkpoint replay | 1.231 / 6.523 | 903 / 6.990 |
+| fuzz_cli replay | 162 / 6.523 | 150 / 6.990 |
+| CLI recipe | 3.017 / 6.523 = 46,25% | 2.302 / 6.990 = 32,93% |
+| **união** | **5.106 / 6.541 = 78,06%** | **4.500 / 7.018 = 64,12%** |
 
 A união considera uma linha coberta se qualquer programa executou a linha;
 branch é coberto se qualquer programa o tomou. O total de linhas/branches
@@ -63,18 +63,18 @@ Windows está presente nos números desta execução.
 
 | Métrica | Primeiro baseline (5 programas) | Após guards + replay de fuzz |
 |---|---:|---:|
-| Linhas | 4.387 / 6.137 = 71,48% | **5.084 / 6.519 = 77,99%** |
-| Branches | 3.677 / 6.492 = 56,64% | **4.486 / 6.996 = 64,12%** |
-| Branches ganhos | — | **+809 (+7,48 p.p.)** |
-| Linhas ganhas | — | **+697 (+6,51 p.p.)** |
+| Linhas | 4.387 / 6.137 = 71,48% | **5.106 / 6.541 = 78,06%** |
+| Branches | 3.677 / 6.492 = 56,64% | **4.500 / 7.018 = 64,12%** |
+| Branches ganhos | — | **+823 (+7,48 p.p.)** |
+| Linhas ganhas | — | **+719 (+6,58 p.p.)** |
 
-O teste legado isolado passou a 65,41% de linhas; os totais cresceram com as
+O teste legado isolado passou a 65,52% de linhas; os totais cresceram com as
 correções de campo (novos ramos de validação e formatos C/D). A diferença principal para a
 união vem agora de branch_guards e do replay dos parsers/fuzzers.
 
 ## Interpretação
 
-- Cobertura de **linhas 77,99%** é razoável para um único header com backends
+- Cobertura de **linhas 78,06%** é razoável para um único header com backends
   Linux/macOS/Windows, distribuição, cache e explicação; **não** significa que
   78% dos comportamentos contractuais estão provados.
 - Cobertura de **branches 64,12%** melhorou de 56,64%, mas ainda mostra muitos

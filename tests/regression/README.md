@@ -74,3 +74,17 @@ entries insert_ms current_lookup_ms old_index_build_ms old_lookup_ms
 SF-002 é coberto em `reported_fixes.c`: `put()` usa `fputs(...) >= 0`; escrita
 de depfile também verifica retorno. A suíte `run.sh` compila e executa os dois
 programas.
+
+### Follow-up SF-003 / SF-005
+
+- `sfz_diagnostic_room(written, namespace_bytes)` desconta o checksum de 32
+  bytes, o namespace serializado e o marcador de 4 bytes; o efetivo é
+  `min(16 MiB, espaço restante)`. `cache_and_budget_contract()` testa a
+  aritmética; a suíte também passa compilada com
+  `-DSFZ_CHECKPOINT_LIMIT=650000u`, forçando a omissão dos diagnósticos e
+  publicando o checkpoint essencial (537.278 bytes) com reuso.
+- O cache de ambiente preserva o ponteiro inicial da projeção e compara o
+  conteúdo das listas, então 64 consultas iguais geram uma entrada; duas listas
+  vazias distintas produzem o mesmo digest e uma única entrada. O cache e o
+  digest padrão são reinicializados no início de `sfz_accept`, antes da
+  revalidação independente.

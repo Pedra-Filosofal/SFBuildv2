@@ -121,6 +121,29 @@ static void similar_groups_checkpoint(char **argv) {
     assert(sf_build(&p,(SF_Options){0})==SF_REUSED);
     for(int i=0;i<NT;i++) free(argvs[i]);
 }
+static void cache_and_budget_contract(void) {
+    assert(sf_env_set("BK_CACHE_A","one")); assert(sf_env_set("BK_CACHE_B","two"));
+    const char *row[]={"BK_CACHE_A","BK_CACHE_B",NULL};
+    sfz_Build b={0}; sfz_Digest first, again;
+    assert(sfz_env_digest(&b,row,first));
+    for(int i=0;i<64;i++) assert(sfz_env_digest(&b,row,again) && !memcmp(first,again,32));
+    assert(b.env_cache_n==1 && b.env_cache[0].row==row);
+    const char *other[]={"BK_CACHE_A","BK_CACHE_B",NULL};
+    assert(sfz_env_digest(&b,other,again) && !memcmp(first,again,32) && b.env_cache_n==1);
+    const char *empty1[]={NULL}, *empty2[]={NULL}; sfz_Digest e1,e2;
+    assert(sfz_env_digest(&b,empty1,e1)); size_t n=b.env_cache_n;
+    assert(sfz_env_digest(&b,empty2,e2) && !memcmp(e1,e2,32) && b.env_cache_n==n);
+    free(b.env_cache); b.env_cache=NULL;
+    assert(sf_env_set("BK_CACHE_A",NULL)); assert(sf_env_set("BK_CACHE_B",NULL));
+    /* Effective diagnostic budget subtracts namespace and the omitted marker. */
+    size_t top_room=SFZ_CHECKPOINT_LIMIT-32-4;
+    if(top_room>SFZ_DIAGNOSTIC_BUDGET) top_room=SFZ_DIAGNOSTIC_BUDGET;
+    assert(sfz_diagnostic_room(0,0)==top_room);
+    size_t written_near=SFZ_CHECKPOINT_LIMIT-32-1000;
+    assert(sfz_diagnostic_room(written_near,100)==896);
+    assert(sfz_diagnostic_room(written_near,996)==0);
+    assert(sfz_diagnostic_room(SFZ_CHECKPOINT_LIMIT,0)==0);
+}
 int main(int argc, char **argv) {
     if(argc>=5 && !strcmp(argv[1],"depgen")){depgen(argv[2],argv[3],argv[4],argc,argv);return 0;}
     assert(argc>=1 && argv[0] && argv[0][0]);
@@ -128,6 +151,7 @@ int main(int argc, char **argv) {
     arbitrary_includes();
     project_environment();
     similar_groups_checkpoint(argv);
+    cache_and_budget_contract();
     puts("BACKLOG FIXES OK");
     return 0;
 }

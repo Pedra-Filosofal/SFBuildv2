@@ -376,11 +376,11 @@ legada, oráculo incremental, matriz de falhas, core conformance, `branch_guards
 de entradas inválidas, replay dos sete alvos de fuzz e receita CLI real, e faz
 união de linhas/branches pelo gcov. No Windows/GCC 16.2:
 
-- união: **5.084/6.519 linhas = 77,99%**; **4.486/6.996 branches = 64,12%**;
-- ganho sobre o primeiro baseline: **+697 linhas / +809 branches**;
+- união: **5.106/6.541 linhas = 78,06%**; **4.500/7.018 branches = 64,12%**;
+- ganho sobre o primeiro baseline: **+719 linhas / +823 branches**;
 - `branch_guards.c`: 1.886 linhas e 1.315 branches únicos cobertos;
 - `internal_guards.c`: 457 linhas e 384 branches únicos (validation white-box);
-- teste legado isolado: 65,41% de linhas / 50,20% de branches;
+- teste legado isolado: 65,52% de linhas / 50,24% de branches;
 - relatório estruturado: `tests/coverage/windows-gcc.json`;
 - interpretação e metodologia: `tests/coverage/README.md`.
 
@@ -444,3 +444,15 @@ Regressões dedicadas em `tests/regression/reported_fixes.c` (CI Linux/macOS):
   atual/histórica ~1 ms) e troca da última entrada validada.
 - Regressões novas em `tests/regression/backlog_fixes.c`; `run.sh` executa
   as duas suítes.
+
+### Follow-up SF-003 / SF-005
+
+- **Orçamento de diagnósticos sensível ao limite global:** o efetivo é
+  `min(16 MiB, 64 MiB - bytes já escritos - checksum 32 - namespace - 4)`.
+  `sfz_diagnostic_room` centraliza a conta; quando não cabe, a seção auxiliar é
+  omitida e o checkpoint essencial é publicado. Teste de integração com limite
+  reduzido (`650000` bytes) passou e gerou checkpoint de 537.278 bytes.
+- **Cache de ambiente corrigido:** a chave guarda o início da lista, não o
+  terminador; projeções com mesmo conteúdo (inclusive listas vazias distintas)
+  compartilham digest/entrada. O cache e o digest padrão são zerados no começo
+  de `sfz_accept`, antes da revalidação independente.

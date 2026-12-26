@@ -3,133 +3,133 @@
   "source": "sf_build_v2.h",
   "note": "Union across independent instrumented programs; lines hit if any program executes them. Windows conditional code is included on Windows.",
   "union": {
-    "lines_total": 6519,
-    "lines_hit": 5084,
-    "line_pct": 77.99,
-    "branches_total": 6996,
-    "branches_taken": 4486,
+    "lines_total": 6541,
+    "lines_hit": 5106,
+    "line_pct": 78.06,
+    "branches_total": 7018,
+    "branches_taken": 4500,
     "branch_pct": 64.12
   },
   "programs": {
     "legacy": {
-      "lines_total": 6501,
-      "lines_hit": 4252,
-      "line_pct": 65.41,
-      "branches_total": 6968,
-      "branches_taken": 3498,
-      "branch_pct": 50.2
+      "lines_total": 6523,
+      "lines_hit": 4274,
+      "line_pct": 65.52,
+      "branches_total": 6990,
+      "branches_taken": 3512,
+      "branch_pct": 50.24
     },
     "incremental": {
-      "lines_total": 6501,
-      "lines_hit": 2147,
-      "line_pct": 33.03,
-      "branches_total": 6968,
-      "branches_taken": 1525,
+      "lines_total": 6523,
+      "lines_hit": 2162,
+      "line_pct": 33.14,
+      "branches_total": 6990,
+      "branches_taken": 1530,
       "branch_pct": 21.89
     },
     "faults": {
-      "lines_total": 6519,
-      "lines_hit": 2221,
-      "line_pct": 34.07,
-      "branches_total": 6996,
-      "branches_taken": 1616,
+      "lines_total": 6541,
+      "lines_hit": 2236,
+      "line_pct": 34.18,
+      "branches_total": 7018,
+      "branches_taken": 1621,
       "branch_pct": 23.1
     },
     "core": {
-      "lines_total": 6501,
+      "lines_total": 6523,
       "lines_hit": 88,
       "line_pct": 1.35,
-      "branches_total": 6968,
+      "branches_total": 6990,
       "branches_taken": 59,
-      "branch_pct": 0.85
+      "branch_pct": 0.84
     },
     "api_guards": {
-      "lines_total": 6501,
+      "lines_total": 6523,
       "lines_hit": 1886,
-      "line_pct": 29.01,
-      "branches_total": 6968,
+      "line_pct": 28.91,
+      "branches_total": 6990,
       "branches_taken": 1315,
-      "branch_pct": 18.87
+      "branch_pct": 18.81
     },
     "internal_guards": {
-      "lines_total": 6501,
+      "lines_total": 6523,
       "lines_hit": 457,
-      "line_pct": 7.03,
-      "branches_total": 6968,
+      "line_pct": 7.01,
+      "branches_total": 6990,
       "branches_taken": 384,
-      "branch_pct": 5.51
+      "branch_pct": 5.49
     },
     "wire_guards": {
-      "lines_total": 6501,
+      "lines_total": 6523,
       "lines_hit": 70,
-      "line_pct": 1.08,
-      "branches_total": 6968,
+      "line_pct": 1.07,
+      "branches_total": 6990,
       "branches_taken": 47,
       "branch_pct": 0.67
     },
     "fuzz_certificate": {
-      "lines_total": 6501,
+      "lines_total": 6523,
       "lines_hit": 314,
-      "line_pct": 4.83,
-      "branches_total": 6968,
+      "line_pct": 4.81,
+      "branches_total": 6990,
       "branches_taken": 158,
-      "branch_pct": 2.27
+      "branch_pct": 2.26
     },
     "fuzz_cache_manifest": {
-      "lines_total": 6501,
+      "lines_total": 6523,
       "lines_hit": 323,
-      "line_pct": 4.97,
-      "branches_total": 6968,
+      "line_pct": 4.95,
+      "branches_total": 6990,
       "branches_taken": 152,
-      "branch_pct": 2.18
+      "branch_pct": 2.17
     },
     "fuzz_dep_json": {
-      "lines_total": 6501,
+      "lines_total": 6523,
       "lines_hit": 81,
-      "line_pct": 1.25,
-      "branches_total": 6968,
+      "line_pct": 1.24,
+      "branches_total": 6990,
       "branches_taken": 57,
       "branch_pct": 0.82
     },
     "fuzz_depfile": {
-      "lines_total": 6501,
-      "lines_hit": 1786,
-      "line_pct": 27.47,
-      "branches_total": 6968,
-      "branches_taken": 1106,
-      "branch_pct": 15.87
+      "lines_total": 6523,
+      "lines_hit": 1804,
+      "line_pct": 27.66,
+      "branches_total": 6990,
+      "branches_taken": 1114,
+      "branch_pct": 15.94
     },
     "fuzz_msvc_json": {
-      "lines_total": 6501,
-      "lines_hit": 1858,
-      "line_pct": 28.58,
-      "branches_total": 6968,
-      "branches_taken": 1181,
-      "branch_pct": 16.95
+      "lines_total": 6523,
+      "lines_hit": 1875,
+      "line_pct": 28.74,
+      "branches_total": 6990,
+      "branches_taken": 1188,
+      "branch_pct": 17.0
     },
     "fuzz_checkpoint": {
-      "lines_total": 6501,
+      "lines_total": 6523,
       "lines_hit": 1231,
-      "line_pct": 18.94,
-      "branches_total": 6968,
+      "line_pct": 18.87,
+      "branches_total": 6990,
       "branches_taken": 903,
-      "branch_pct": 12.96
+      "branch_pct": 12.92
     },
     "fuzz_cli": {
-      "lines_total": 6501,
+      "lines_total": 6523,
       "lines_hit": 162,
-      "line_pct": 2.49,
-      "branches_total": 6968,
+      "line_pct": 2.48,
+      "branches_total": 6990,
       "branches_taken": 150,
       "branch_pct": 2.15
     },
     "cli_recipe": {
-      "lines_total": 6501,
-      "lines_hit": 2999,
-      "line_pct": 46.13,
-      "branches_total": 6968,
-      "branches_taken": 2294,
-      "branch_pct": 32.92
+      "lines_total": 6523,
+      "lines_hit": 3017,
+      "line_pct": 46.25,
+      "branches_total": 6990,
+      "branches_taken": 2302,
+      "branch_pct": 32.93
     }
   }
 }
