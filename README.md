@@ -224,6 +224,32 @@ Não disponíveis localmente (MSVC real, macOS/Linux nativos, SSH real remoto)
 permanecem fora da evidência executada; o contrato do código para eles não foi
 promovido a suportado por estes testes.
 
+## GitHub Actions: portabilidade em runners reais
+
+O repositório local `C:\Dev\SFBuildv2` foi inicializado em `main` com o commit
+inicial `178f438`, contendo apenas fontes/testes/workflow (toolchains, binários,
+logs e diretórios temporários estão no `.gitignore`).
+
+O workflow `.github/workflows/portability.yml` define:
+
+- **Linux GCC e Clang:** oráculo incremental (`run-oracle.sh`), suíte legada
+  funcional/incremental; no Clang também ASan+UBSan da suíte legada e do
+  incremental;
+- **macOS Apple Clang:** oráculo incremental, suíte legada e sanitizers;
+- **Windows MSVC real (`windows-2025`):** localiza o toolchain via `vswhere`,
+  compila/executa o harness do núcleo com `cl` e executa os testes nativos
+  `--msvc-only` de `cl/link/lib`.
+
+Os scripts POSIX foram adaptados para o layout `tests/legacy` (resolvem o header
+na raiz) e `tests/incremental/run-oracle.sh` foi criado para os runners Unix.
+
+**Ainda não executado:** não há remote GitHub configurado nem credenciais de
+push nesta sessão; portanto o workflow ainda não produziu runs reais. Valgrind
+não faz parte do workflow (é Linux-only e foi cancelado por decisão do usuário).
+Próximo passo: criar o repositório no GitHub, adicionar o remote e dar push na
+branch `main`; depois acompanhar/ajustar os jobs Linux, macOS e MSVC conforme os
+logs reais.
+
 ## Próximos passos previstos na refatoração
 
 1. Oráculo executável independente (Python já instalado) e gerador de traces por
