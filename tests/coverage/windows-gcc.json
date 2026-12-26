@@ -4,20 +4,20 @@
   "note": "Union across independent instrumented programs; lines hit if any program executes them. Windows conditional code is included on Windows.",
   "union": {
     "lines_total": 6137,
-    "lines_hit": 4738,
-    "line_pct": 77.2,
+    "lines_hit": 4742,
+    "line_pct": 77.27,
     "branches_total": 6492,
-    "branches_taken": 4161,
-    "branch_pct": 64.09
+    "branches_taken": 4170,
+    "branch_pct": 64.23
   },
   "programs": {
     "legacy": {
       "lines_total": 6119,
-      "lines_hit": 3980,
-      "line_pct": 65.04,
+      "lines_hit": 3981,
+      "line_pct": 65.06,
       "branches_total": 6464,
-      "branches_taken": 3273,
-      "branch_pct": 50.63
+      "branches_taken": 3274,
+      "branch_pct": 50.65
     },
     "incremental": {
       "lines_total": 6119,
@@ -59,6 +59,14 @@
       "branches_taken": 381,
       "branch_pct": 5.89
     },
+    "wire_guards": {
+      "lines_total": 6119,
+      "lines_hit": 70,
+      "line_pct": 1.14,
+      "branches_total": 6464,
+      "branches_taken": 47,
+      "branch_pct": 0.73
+    },
     "fuzz_certificate": {
       "lines_total": 6119,
       "lines_hit": 314,
@@ -93,11 +101,11 @@
     },
     "fuzz_msvc_json": {
       "lines_total": 6119,
-      "lines_hit": 1714,
-      "line_pct": 28.01,
+      "lines_hit": 1715,
+      "line_pct": 28.03,
       "branches_total": 6464,
-      "branches_taken": 1104,
-      "branch_pct": 17.08
+      "branches_taken": 1105,
+      "branch_pct": 17.09
     },
     "fuzz_checkpoint": {
       "lines_total": 6119,

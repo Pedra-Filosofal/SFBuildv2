@@ -107,6 +107,12 @@ def main():
         run([str(exe)], cwd=d)
         collect("internal_guards", d)
 
+        # 5c. Wire field decoder boundaries (lengths, overrun, NUL, reuse buffer).
+        d = temp / "wire_guards"; d.mkdir(); exe = d / ("wire_guards" + SUFFIX)
+        compile_cov(gcc, ROOT / "tests/coverage/wire_guards.c", exe)
+        run([str(exe)], cwd=d)
+        collect("wire_guards", d)
+
         # 6. Deterministic fuzz-corpus/random replay through the standalone drivers.
         helper = temp / ("payload_helper" + SUFFIX)
         run([gcc, "-std=c11", "-O2", str(ROOT / "tests/fuzz/payload_helper.c"), "-o", str(helper)])
