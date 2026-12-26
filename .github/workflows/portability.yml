@@ -28,6 +28,8 @@ jobs:
         run: sh tests/faults/run-faults.sh
       - name: Legacy functional and incremental suite
         run: sh tests/legacy/test_v2.sh
+      - name: Reported field regressions (compact checkpoint, namespace, staging)
+        run: sh tests/regression/run.sh
       - name: AddressSanitizer + UndefinedBehaviorSanitizer
         if: matrix.compiler == 'clang'
         run: |
@@ -47,6 +49,8 @@ jobs:
         run: sh tests/incremental/run-oracle.sh 10 15
       - name: Legacy functional and incremental suite
         run: sh tests/legacy/test_v2.sh
+      - name: Reported field regressions (compact checkpoint, namespace, staging)
+        run: sh tests/regression/run.sh
       - name: Sanitizers on macOS if supported by the runner
         run: sh tests/legacy/test_v2.sh --sanitize
 

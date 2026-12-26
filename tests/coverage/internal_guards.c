@@ -11,13 +11,13 @@
 static bool try_declare(SF_Profile *p, bool commands) {
     sfz_Build b = {0}; b.p = p;
     bool ok = sfz_declare(&b, commands);
-    if (b.tasks) sfz_free(&b);
+    sfz_free(&b);
     return ok;
 }
 static bool declare_with(SF_Profile *p, SF_Options o, bool commands) {
     sfz_Build b = {0}; b.p = p; b.o = o;
     bool ok = sfz_declare(&b, commands);
-    if (b.tasks) sfz_free(&b);
+    sfz_free(&b);
     return ok;
 }
 static bool try_dist(sfz_Build *b, SF_Distributed *d) {
@@ -126,7 +126,7 @@ int main(void) {
     { const char *trees[]={"i_src"}; assert(!declare_with(&p,(SF_Options){.trees=trees,.ntrees=1},true)); }
     { const char *badbytes[]={"i_out/p"}; s=good; s.depfile=NULL;
       sfz_Build bb={0}; bb.p=&p; bb.o=(SF_Options){.bytes=badbytes,.nbytes=1}; bb.cache=sfz_dup("i_out");
-      bb.guard=sfz_dup("i_state_y.remote-pending"); assert(!sfz_declare(&bb,true)); if(bb.tasks) sfz_free(&bb); }
+      bb.guard=sfz_dup("i_state_y.remote-pending"); assert(!sfz_declare(&bb,true)); sfz_free(&bb); }
     /* Temporal query argument guards. */
     assert(sfz_query(NULL,false,NULL,NULL,0)==SF_ERROR);
     { SF_Step q={0}; assert(sfz_query(&q,false,NULL,NULL,0)==SF_ERROR); q.no=1; assert(sfz_query(&q,false,NULL,NULL,0)==SF_ERROR);

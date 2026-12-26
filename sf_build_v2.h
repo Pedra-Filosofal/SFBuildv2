@@ -1099,6 +1099,12 @@ static void sf_priv_hash_end(sf_priv_Hash *h, unsigned char out[32]) {
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <poll.h>
+#include <sys/syscall.h>
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+#include <sys/event.h>
+#endif
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #elif defined(__linux__)
@@ -3419,6 +3425,8 @@ typedef struct {
     sfz_Digest why_old, why_new;
     sfz_Comp *old_comp, *cur_comp;
     size_t nold, ncur, ccur;
+    size_t *comp_index; /* open-addressed (coord,index) -> cur_comp slot */
+    size_t comp_slots;
     SF_Explanation *why;
     size_t invalidator; /* producer whose execution invalidated this task */
     size_t head, degree;
@@ -3508,10 +3516,14 @@ static void sfz_free(sfz_Build *b) {
         free(b->groups[i].ids.v);
     free(b->groups);
     free(b->group_index);
-    for (size_t i = 0; i < b->p->n; i++) {
-        free(b->tasks[i].old_comp);
-        free(b->tasks[i].cur_comp);
-        free(b->tasks[i].why);
+    if (b->tasks) {
+        size_t n = b->p ? b->p->n : 0;
+        for (size_t i = 0; i < n; i++) {
+            free(b->tasks[i].old_comp);
+            free(b->tasks[i].cur_comp);
+            free(b->tasks[i].comp_index);
+            free(b->tasks[i].why);
+        }
     }
     free(b->tasks);
     free(b->edges);
@@ -3614,16 +3626,39 @@ typedef struct {
     sf_priv_Hash names, full;
     bool capture, need_names;
 } sfz_Tree;
+/* Namespace evidence tracks lookup-relevant names, not every file in the
+   source tree and not volatile directory metadata. Directory mtime/ctime
+   changes on atomic-save/rename are session filesystem noise; the physical
+   tree and discovered-input observations still detect real content edits. */
+static bool sfz_namespace_candidate(const char *p) {
+    static const char *const exts[] = {
+        ".h", ".hh", ".hpp", ".hxx", ".h++", ".inc", ".inl", ".ipp", ".tpp",
+        ".c", ".cc", ".cpp", ".cxx", ".m", ".mm", ".s", ".asm", ".def",
+        ".module", ".pcm", ".di", ".pch", ".gch"
+    };
+    const char *base = sf_path_name(p);
+    if (!base) return false;
+    for (size_t i = 0; i < sizeof exts / sizeof *exts; ++i) {
+        size_t n = strlen(base), m = strlen(exts[i]);
+        if (n < m) continue;
+        bool equal = true;
+        for (size_t j = 0; j < m; ++j) {
+            char a = base[n - m + j], b = exts[i][j];
+            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+            if (a != b) { equal = false; break; }
+        }
+        if (equal) return true;
+    }
+    return false;
+}
 static bool sfz_tree_observe(void *v, const char *p, const sf_priv_Stat *st, size_t depth,
                              bool *dir) {
     sfz_Tree *t = v;
     if ((!depth && !*dir) || (t->b->depfiles && !sfz_depname(p)))
         return false;
-    if (t->need_names) {
+    if (t->need_names && (*dir || sfz_namespace_candidate(p))) {
         sfz_text(&t->names, p);
         sfz_num(&t->names, *dir);
-        if (*dir)
-            sfz_stat_hash(&t->names, st);
     }
     sfz_text(&t->full, p);
     sfz_stat_hash(&t->full, st);
@@ -3885,8 +3920,6 @@ static bool sfz_common(sfz_Build *b, sfz_Digest digest) {
     sfz_text(&h, cwd);
     free(cwd);
     sfz_text(&h, "sf-build-v2-context");
-    if (!b->o.environment && !sfz_hash_environment(&h, b->epoch_default ? b->epoch : NULL))
-        return false;
     sfz_num(&h, 0);
 #if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
     char *exe = sf_priv_executable(NULL);
@@ -3945,14 +3978,39 @@ static const char *sfz_effective_env(const sfz_Build *b, const char *name) {
 static uint64_t sfz_timespec_ns(struct timespec t) {
     return t.tv_sec < 0 ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
 }
+static size_t sfz_comp_slot(const sfz_Task *t, unsigned char coord, uint32_t index) {
+    size_t mask = t->comp_slots - 1;
+    size_t slot = ((size_t)coord * 0x9e3779b1u ^ (size_t)index * 0x85ebca6bu) & mask;
+    while (t->comp_index[slot]) {
+        size_t at = t->comp_index[slot] - 1;
+        if (t->cur_comp[at].coord == coord && t->cur_comp[at].index == index)
+            return slot;
+        slot = (slot + 1) & mask;
+    }
+    return slot;
+}
+static void sfz_comp_reindex(sfz_Task *t, size_t slots) {
+    free(t->comp_index);
+    t->comp_slots = slots;
+    t->comp_index = sf_priv_zero(slots, sizeof *t->comp_index);
+    for (size_t i = 0; i < t->ncur; i++)
+        t->comp_index[sfz_comp_slot(t, t->cur_comp[i].coord, t->cur_comp[i].index)] = i + 1;
+}
 static void sfz_comp_put(sfz_Task *t, SF_Coordinate coord, uint32_t index, unsigned flags,
                          const unsigned char digest[32]) {
-    for (size_t i = 0; i < t->ncur; i++)
-        if (t->cur_comp[i].coord == (unsigned char)coord && t->cur_comp[i].index == index) {
-            t->cur_comp[i].flags = (unsigned char)flags;
-            memcpy(t->cur_comp[i].digest, digest, 32);
-            return;
-        }
+    if (!t->comp_slots)
+        sfz_comp_reindex(t, 64);
+    size_t slot = sfz_comp_slot(t, (unsigned char)coord, index);
+    if (t->comp_index[slot]) {
+        sfz_Comp *c = t->cur_comp + t->comp_index[slot] - 1;
+        c->flags = (unsigned char)flags;
+        memcpy(c->digest, digest, 32);
+        return;
+    }
+    if ((t->ncur + 1) * 2 > t->comp_slots) {
+        sfz_comp_reindex(t, t->comp_slots * 2);
+        slot = sfz_comp_slot(t, (unsigned char)coord, index);
+    }
     t->cur_comp = sf_priv_reserve(t->cur_comp, &t->ccur, t->ncur + 1, sizeof *t->cur_comp, 16);
     sfz_Comp *c = t->cur_comp + t->ncur++;
     memset(c, 0, sizeof *c);
@@ -3960,6 +4018,7 @@ static void sfz_comp_put(sfz_Task *t, SF_Coordinate coord, uint32_t index, unsig
     c->index = index;
     c->flags = (unsigned char)flags;
     memcpy(c->digest, digest, 32);
+    t->comp_index[slot] = t->ncur;
 }
 static const sfz_Comp *sfz_comp_find(const sfz_Task *t, bool old, SF_Coordinate coord,
                                      uint32_t index) {
@@ -4065,6 +4124,13 @@ static bool sfz_config(sfz_Build *b, size_t i, sfz_Digest digest) {
         }
         sfz_num(&h, 0);
     } else if (b->o.environment) {
+        if (!sfz_hash_environment(&h, b->epoch_default ? b->epoch : NULL))
+            return false;
+        sfz_num(&h, 0);
+    } else {
+        /* Default rows observe the inherited environment. Keep that evidence
+           in the per-task configuration, not in the global context digest:
+           one variable change is attributable as an environment difference. */
         if (!sfz_hash_environment(&h, b->epoch_default ? b->epoch : NULL))
             return false;
         sfz_num(&h, 0);
@@ -5293,11 +5359,11 @@ static bool sfz_initial(sfz_Build *b) {
                                : sfz_reuse_reason(r, complete, stale);
         if (b->o.explain)
             sfz_explain_reason(b, i, (SF_Reason)r->reason, obsolete);
+        r->dirty = r->reason != SF_REASON_MATCH;
         if (b->o.explain)
             SFZ_EVENT(.kind = SF_EVENT_EXPLAIN, .task = i, .total = b->total, .reason = r->reason,
                       .result = r->dirty ? SF_PENDING : SF_REUSED, .exit_code = -1,
                       .path = b->p->steps[i].out[0], .explanation = r->why);
-        r->dirty = r->reason != SF_REASON_MATCH;
         /* A matching action certifies discovery independently of products,
            except where input evidence relies on product-relative timestamps. */
         r->incidences_current = !r->dirty;
@@ -5322,6 +5388,9 @@ static bool sfz_initial(sfz_Build *b) {
 /* === 4.3 — Checkpoints and session scope === */
 /* Only checked history may justify reuse; partial acceptance has no global digest. */
 /* Checkpoint 8: inventory, shared incidence groups, action/result pairs.
+   C/D (12/13) store only per-task components in the task table and one
+   discovery-component array per shared incidence group, avoiding
+   O(tasks*dependencies) duplication; A/B remain readable.
    Optional checkpoint 9 adds path, full metadata stamp, byte digest records.
    Candidates are restricted to current explicit byte policies and are never
    used before a fresh metadata observation.
@@ -5349,10 +5418,11 @@ static bool sfz_load(sfz_Build *b, bool clean) {
     char magic[13];
     ok = ok && sfz_take(&w, magic, sizeof magic) && !memcmp(magic, "SF-PROFILE-", 11) &&
          magic[12] == 0;
-    int version = ok ? (magic[11] == 'A' ? 10 : magic[11] == 'B' ? 11 : magic[11] - '0') : 0;
+    int version = ok ? (magic[11] == 'A' ? 10 : magic[11] == 'B' ? 11 :
+                         magic[11] == 'C' ? 12 : magic[11] == 'D' ? 13 : magic[11] - '0') : 0;
     uint32_t count = 0;
     sfz_Ids inventory = {0};
-    if (ok && version >= 5 && version <= 11) {
+    if (ok && version >= 5 && version <= 13) {
         ok = sfz_get32(&w, &count) && count <= 1000000;
         for (uint32_t i = 0; ok && i < count; i++) {
             char *p = sfz_getpath_reuse(&w, &scratch, &capacity);
@@ -5375,7 +5445,7 @@ static bool sfz_load(sfz_Build *b, bool clean) {
         }
         ok = ok && w.at == w.n;
     }
-    if (ok && version >= 8 && version <= 11) {
+    if (ok && version >= 8 && version <= 13) {
         uint32_t groups = 0, tasks = 0;
         ok = sfz_get32(&w, &groups) && groups <= 1000000 && groups <= (w.n - w.at) / 9;
         size_t *map = ok && !clean ? sf_priv_zero((size_t)groups + 1, sizeof *map) : NULL;
@@ -5396,6 +5466,8 @@ static bool sfz_load(sfz_Build *b, bool clean) {
         }
         ok = ok && sfz_get32(&w, &tasks) && tasks <= 1000000 && sfz_take(&w, b->previous, 32);
         bool retain = ok && !clean && tasks == b->p->n;
+        uint32_t *task_groups = ok && retain && version >= 12 ?
+                                sf_priv_zero(tasks, sizeof *task_groups) : NULL;
         for (uint32_t i = 0; ok && i < tasks; i++) {
             sfz_Digest a, r;
             uint32_t g;
@@ -5405,10 +5477,11 @@ static bool sfz_load(sfz_Build *b, bool clean) {
                 memcpy(t->old_action, a, 32);
                 memcpy(t->old_result, r, 32);
                 t->group = map[g];
+                if (task_groups) task_groups[i] = g;
             }
         }
         free(map);
-        if (ok && (version == 9 || version == 11)) {
+        if (ok && (version == 9 || version == 11 || version == 13)) {
             ok = sfz_get32(&w, &count) && count <= 1000000;
             for (uint32_t i = 0; ok && i < count; i++) {
                 char *p = sfz_getpath_reuse(&w, &scratch, &capacity);
@@ -5434,35 +5507,113 @@ static bool sfz_load(sfz_Build *b, bool clean) {
                valid but have no coordinate-level history for explanations. */
             uint32_t dtasks = 0;
             ok = sfz_get32(&w, &dtasks) && dtasks == tasks;
-            for (uint32_t i = 0; ok && i < dtasks; i++) {
-                uint32_t ncomp = 0;
-                ok = sfz_get32(&w, &ncomp) && ncomp <= 1000000 &&
-                     ncomp <= (w.n - w.at) / 44;
-                sfz_Task *t = retain ? b->tasks + i : NULL;
-                if (ok && t && ncomp) {
-                    t->old_comp = sf_priv_mem(NULL, (size_t)ncomp * sizeof *t->old_comp);
-                    t->nold = ncomp;
-                }
-                for (uint32_t j = 0; ok && j < ncomp; j++) {
-                    uint32_t coord = 0, index = 0, flags = 0;
-                    sfz_Digest d;
-                    ok = sfz_get32(&w, &coord) && sfz_get32(&w, &index) &&
-                         sfz_get32(&w, &flags) && coord <= SF_COORD_TIMESTAMP &&
-                         sfz_take(&w, d, 32);
-                    if (ok && t) {
-                        sfz_Comp *c = t->old_comp + j;
-                        memset(c, 0, sizeof *c);
-                        c->coord = (unsigned char)coord;
-                        c->index = index;
-                        c->flags = (unsigned char)flags;
-                        memcpy(c->digest, d, 32);
+            if (ok && version < 12) {
+                /* A/B: every task repeats its complete diagnostic array. */
+                for (uint32_t i = 0; ok && i < dtasks; i++) {
+                    uint32_t ncomp = 0;
+                    ok = sfz_get32(&w, &ncomp) && ncomp <= 1000000 &&
+                         ncomp <= (w.n - w.at) / 44;
+                    sfz_Task *t = retain ? b->tasks + i : NULL;
+                    if (ok && t && ncomp) {
+                        t->old_comp = sf_priv_mem(NULL, (size_t)ncomp * sizeof *t->old_comp);
+                        t->nold = ncomp;
                     }
+                    for (uint32_t j = 0; ok && j < ncomp; j++) {
+                        uint32_t coord = 0, index = 0, flags = 0;
+                        sfz_Digest d;
+                        ok = sfz_get32(&w, &coord) && sfz_get32(&w, &index) &&
+                             sfz_get32(&w, &flags) && coord <= SF_COORD_TIMESTAMP &&
+                             sfz_take(&w, d, 32);
+                        if (ok && t) {
+                            sfz_Comp *c = t->old_comp + j;
+                            memset(c, 0, sizeof *c);
+                            c->coord = (unsigned char)coord;
+                            c->index = index;
+                            c->flags = (unsigned char)flags;
+                            memcpy(c->digest, d, 32);
+                        }
+                    }
+                }
+            } else if (ok) {
+                /* C/D: task-local components plus one discovery component
+                   array per shared incidence group. */
+                for (uint32_t i = 0; ok && i < dtasks; i++) {
+                    uint32_t ncomp = 0;
+                    ok = sfz_get32(&w, &ncomp) && ncomp <= 1000000 &&
+                         ncomp <= (w.n - w.at) / 44;
+                    sfz_Task *t = retain ? b->tasks + i : NULL;
+                    if (ok && t && ncomp) {
+                        t->old_comp = sf_priv_mem(NULL, (size_t)ncomp * sizeof *t->old_comp);
+                        t->nold = ncomp;
+                    }
+                    for (uint32_t j = 0; ok && j < ncomp; j++) {
+                        uint32_t coord = 0, index = 0, flags = 0;
+                        sfz_Digest d;
+                        ok = sfz_get32(&w, &coord) && sfz_get32(&w, &index) &&
+                             sfz_get32(&w, &flags) && coord <= SF_COORD_TIMESTAMP &&
+                             coord != SF_COORD_DISCOVERY && sfz_take(&w, d, 32);
+                        if (ok && t) {
+                            sfz_Comp *c = t->old_comp + j;
+                            memset(c, 0, sizeof *c);
+                            c->coord = (unsigned char)coord;
+                            c->index = index;
+                            c->flags = (unsigned char)flags;
+                            memcpy(c->digest, d, 32);
+                        }
+                    }
+                }
+                uint32_t dgroups = 0;
+                ok = ok && sfz_get32(&w, &dgroups) && dgroups == groups;
+                sfz_Comp **gcomp = ok && dgroups ? sf_priv_zero(dgroups + 1, sizeof *gcomp) : NULL;
+                size_t *gn = ok && dgroups ? sf_priv_zero(dgroups + 1, sizeof *gn) : NULL;
+                for (uint32_t g = 1; ok && g <= dgroups; g++) {
+                    uint32_t ncomp = 0;
+                    ok = sfz_get32(&w, &ncomp) && ncomp <= 1000000 &&
+                         ncomp <= (w.n - w.at) / 44;
+                    if (ok && ncomp) {
+                        gn[g] = ncomp;
+                        if (retain) gcomp[g] = sf_priv_mem(NULL, (size_t)ncomp * sizeof *gcomp[g]);
+                    }
+                    for (uint32_t j = 0; ok && j < ncomp; j++) {
+                        uint32_t coord = 0, index = 0, flags = 0;
+                        sfz_Digest d;
+                        ok = sfz_get32(&w, &coord) && sfz_get32(&w, &index) &&
+                             sfz_get32(&w, &flags) && coord == SF_COORD_DISCOVERY &&
+                             sfz_take(&w, d, 32);
+                        if (ok && retain) {
+                            sfz_Comp *c = gcomp[g] + j;
+                            memset(c, 0, sizeof *c);
+                            c->coord = (unsigned char)coord;
+                            c->index = index;
+                            c->flags = (unsigned char)flags;
+                            memcpy(c->digest, d, 32);
+                        }
+                    }
+                }
+                if (ok && retain && task_groups)
+                    for (uint32_t i = 0; i < dtasks; i++) {
+                        sfz_Task *t = b->tasks + i;
+                        uint32_t g = task_groups[i];
+                        size_t extra = g && g <= dgroups ? gn[g] : 0;
+                        if (!extra) continue;
+                        sfz_Comp *merged = sf_priv_mem(NULL,
+                            (t->nold + extra) * sizeof *merged);
+                        if (t->nold) memcpy(merged, t->old_comp, t->nold * sizeof *merged);
+                        memcpy(merged + t->nold, gcomp[g], extra * sizeof *merged);
+                        free(t->old_comp);
+                        t->old_comp = merged;
+                        t->nold += extra;
+                    }
+                if (gcomp) {
+                    for (uint32_t g = 1; g <= dgroups; g++) free(gcomp[g]);
+                    free(gcomp); free(gn);
                 }
             }
         }
         ok = ok && w.at == w.n;
         /* This is an untrusted candidate until the final checksum below. */
         retained = retain;
+        free(task_groups);
     }
     ok = sfz_wire_done(&w, ok);
     b->loaded = ok && retained;
@@ -5479,6 +5630,19 @@ static bool sfz_load(sfz_Build *b, bool clean) {
     free(inventory.v);
     return ok;
 }
+static const sfz_Comp *sfz_saved_comp(const sfz_Task *r, size_t *cn) {
+    const sfz_Comp *cs = r->cur_comp;
+    size_t n = r->ncur;
+    if (r->dirty && !r->restored && r->ncur) {
+        cs = r->cur_comp; n = r->ncur;
+    } else if (r->nold) {
+        cs = r->old_comp; n = r->nold;
+    } else if (!r->ncur) {
+        n = 0;
+    }
+    *cn = n;
+    return cs;
+}
 static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
     char *tmp;
     FILE *f = sfz_stage(b->p->state, &tmp);
@@ -5486,7 +5650,7 @@ static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
         return false;
     sfz_Writer w = {.f = f, .h = sf_priv_hash_init(), .ok = true};
     bool transport = b->o.transport_bytes && b->o.nbytes;
-    sfz_write(&w, transport ? "SF-PROFILE-B" : "SF-PROFILE-A", 13);
+    sfz_write(&w, transport ? "SF-PROFILE-D" : "SF-PROFILE-C", 13);
     size_t count = 0;
     for (size_t i = 0; i < b->files.n; i++)
         count += b->files.v[i].inventory;
@@ -5521,7 +5685,7 @@ static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
         sfz_write(&w, preserve ? r->old_result : r->result, 32);
         sfz_write32(&w, map[r->group]);
     }
-    free(map);
+    size_t group_count = count;
     if (transport) {
         count = 0;
         for (size_t i = 0; i < b->files.n; i++) {
@@ -5545,25 +5709,43 @@ static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
     sfz_write32(&w, b->p->n);
     for (size_t i = 0; i < b->p->n; i++) {
         sfz_Task *r = b->tasks + i;
-        const sfz_Comp *cs = r->cur_comp;
-        size_t cn = r->ncur;
-        if (r->dirty && !r->restored && r->ncur) {
-            cs = r->cur_comp;
-            cn = r->ncur;
-        } else if (r->nold) {
-            cs = r->old_comp;
-            cn = r->nold;
-        } else if (!r->ncur) {
-            cn = 0;
-        }
-        sfz_write32(&w, cn);
+        size_t cn, tn = 0;
+        const sfz_Comp *cs = sfz_saved_comp(r, &cn);
+        for (size_t j = 0; j < cn; j++)
+            tn += cs[j].coord != SF_COORD_DISCOVERY;
+        sfz_write32(&w, tn);
         for (size_t j = 0; j < cn; j++) {
+            if (cs[j].coord == SF_COORD_DISCOVERY) continue;
             sfz_write32(&w, cs[j].coord);
             sfz_write32(&w, cs[j].index);
             sfz_write32(&w, cs[j].flags);
             sfz_write(&w, cs[j].digest, 32);
         }
     }
+    /* Discovery diagnostics are a property of the shared incidence group.
+       Persist that array once, not once per task sharing the group. */
+    sfz_Task **rep = sf_priv_zero(group_count + 1, sizeof *rep);
+    for (size_t i = 0; i < b->p->n; i++) {
+        sfz_Task *r = b->tasks + i;
+        size_t g = r->group && r->group <= b->ng ? map[r->group] : 0;
+        if (g && !rep[g]) rep[g] = r;
+    }
+    sfz_write32(&w, group_count);
+    for (size_t g = 1; g <= group_count; g++) {
+        size_t gn = 0, cn = 0;
+        const sfz_Comp *cs = rep[g] ? sfz_saved_comp(rep[g], &cn) : NULL;
+        if (cs)
+            for (size_t j = 0; j < cn; j++) gn += cs[j].coord == SF_COORD_DISCOVERY;
+        sfz_write32(&w, gn);
+        for (size_t j = 0; cs && j < cn; j++) if (cs[j].coord == SF_COORD_DISCOVERY) {
+            sfz_write32(&w, cs[j].coord);
+            sfz_write32(&w, cs[j].index);
+            sfz_write32(&w, cs[j].flags);
+            sfz_write(&w, cs[j].digest, 32);
+        }
+    }
+    free(rep);
+    free(map);
     bool ok = sfz_writer_done(&w);
 #ifdef SF_BUILD_TEST_FAULTS
     if (ok && b->o.sync_checkpoint && sf_test_hit(SF_FAULT_CHECKPOINT_SYNC, b->p->state))
@@ -6279,14 +6461,25 @@ static bool sfz_local_start(sfz_Build *b, const SF_Step *t, sfz_Job *job) {
 #endif
     return sf_process_start(&command, &job->p);
 }
+/* Explicit stage_program_link policy: a GNU-style link recipe may carry any
+   number of linker flags. Locate its single output operand instead of
+   assuming the argv layout "driver inputs -o output". */
+static size_t sfz_stage_output_arg(const SF_Step *t) {
+    size_t argc = 0, output = SIZE_MAX;
+    while (t->argv[argc]) ++argc;
+    for (size_t i = 1; i < argc; ++i)
+        if (!strcmp(t->argv[i], "-o")) {
+            if (i + 1 >= argc || output != SIZE_MAX || strcmp(t->argv[i + 1], t->out[0]))
+                return SIZE_MAX;
+            output = i + 1;
+        }
+    return output;
+}
 static bool sfz_stage_program(sfz_Build *b, const SF_Step *t) {
     if (!b->o.stage_program_link || b->temporal || b->o.executor || b->o.distributed ||
         t->depfile || t->no != 1 || !t->ni)
         return false;
-    size_t n = 0;
-    while (t->argv[n])
-        ++n;
-    if (n != t->ni + 3 || strcmp(t->argv[n-2], "-o") || strcmp(t->argv[n-1], t->out[0]))
+    if (sfz_stage_output_arg(t) == SIZE_MAX)
         return false;
     const char *driver = sf_path_name(t->argv[0]);
     size_t length = strlen(driver);
@@ -6329,10 +6522,14 @@ static bool sfz_start_program(sfz_Build *b, const SF_Step *t, sfz_Job *job) {
     if (!closed)
         return false;
 #endif
-    size_t argc = t->ni + 3;
+    size_t argc = 0;
+    while (t->argv[argc]) ++argc;
+    size_t output = sfz_stage_output_arg(t);
+    if (output == SIZE_MAX)
+        return false;
     char **argv = sf_priv_mem(NULL, (argc + 1) * sizeof *argv);
     memcpy(argv, t->argv, (argc + 1) * sizeof *argv);
-    argv[argc-1] = job->staged;
+    argv[output] = job->staged;
     const char *out[] = {job->staged};
     SF_Step staged = *t;
     staged.argv = argv;
@@ -6538,6 +6735,55 @@ static void sfz_advance(sfz_Build *b, size_t i, size_t *tail, bool executed) {
 /* Collect exactly one of our active children. Never waitpid(-1) or
    install a process-wide signal handler: the caller can own other children.
    Keep the job intact until its exit status has been collected. */
+#if defined(__linux__) && defined(SYS_pidfd_open)
+extern long syscall(long, ...); /* exposed even with strict C feature macros */
+/* PID file descriptors wait for exactly this build's children without reaping
+   unrelated children owned by the embedding process. */
+static int sfz_wait_linux(sfz_Job *jobs, size_t active, size_t *index) {
+    struct pollfd *p = sf_priv_zero(active, sizeof *p);
+    size_t opened = 0;
+    for (; opened < active; ++opened) {
+        int fd = (int)syscall(SYS_pidfd_open, (pid_t)jobs[opened].p.handle, 0);
+        if (fd < 0) break;
+        p[opened].fd = fd; p[opened].events = POLLIN;
+    }
+    if (opened != active) {
+        for (size_t i = 0; i < opened; ++i) close(p[i].fd);
+        free(p);
+        return 0; /* unavailable on this kernel: caller falls back to polling */
+    }
+    int r;
+    do r = poll(p, (nfds_t)active, -1); while (r < 0 && errno == EINTR);
+    int found = -1;
+    if (r > 0)
+        for (size_t i = 0; i < active; ++i)
+            if (p[i].revents & (POLLIN | POLLHUP | POLLERR)) { found = (int)i; break; }
+    for (size_t i = 0; i < active; ++i) close(p[i].fd);
+    free(p);
+    if (r < 0) return -1;
+    if (found >= 0) { *index = (size_t)found; return 1; }
+    return 0;
+}
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+static int sfz_wait_kqueue(sfz_Job *jobs, size_t active, size_t *index) {
+    int q = kqueue();
+    if (q < 0) return 0;
+    struct kevent *ev = sf_priv_zero(active, sizeof *ev);
+    for (size_t i = 0; i < active; ++i)
+        EV_SET(ev + i, (uintptr_t)jobs[i].p.handle, EVFILT_PROC,
+               EV_ADD | EV_ENABLE | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+    int r = kevent(q, ev, (int)active, ev, (int)active, NULL);
+    int found = -1;
+    if (r > 0)
+        for (int i = 0; i < r; ++i)
+            for (size_t j = 0; j < active; ++j)
+                if ((uintptr_t)jobs[j].p.handle == (uintptr_t)ev[i].ident) { found = (int)j; break; }
+    close(q); free(ev);
+    if (r < 0) return -1;
+    if (found >= 0) { *index = (size_t)found; return 1; }
+    return 0;
+}
+#endif
 static bool sfz_wait_any(sfz_Job *jobs, size_t active, size_t *index, int *code) {
     if (!active)
         return false;
@@ -6545,6 +6791,7 @@ static bool sfz_wait_any(sfz_Job *jobs, size_t active, size_t *index, int *code)
         *index = 0;
         return sf_process_wait(&jobs[0].p, code);
     }
+    unsigned wait_ms = 1;
     for (;;) {
 #ifdef _WIN32
         /* With more handles than Windows can wait on, probe every group
@@ -6566,6 +6813,19 @@ static bool sfz_wait_any(sfz_Job *jobs, size_t active, size_t *index, int *code)
         }
 #else
         /* POSIX has no portable blocking wait for a specified set of PIDs. */
+    #if defined(__linux__) && defined(SYS_pidfd_open)
+        {
+            int k = sfz_wait_linux(jobs, active, index);
+            if (k > 0) return sf_process_wait(&jobs[*index].p, code);
+            if (k < 0) return false;
+        }
+    #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+        {
+            int k = sfz_wait_kqueue(jobs, active, index);
+            if (k > 0) return sf_process_wait(&jobs[*index].p, code);
+            if (k < 0) return false;
+        }
+    #endif
         for (size_t i = 0; i < active; ++i) {
             bool done;
             if (!sf_process_poll(&jobs[i].p, &done, code))
@@ -6576,7 +6836,8 @@ static bool sfz_wait_any(sfz_Job *jobs, size_t active, size_t *index, int *code)
             }
         }
 #endif
-        sfz_pause(1);
+        sfz_pause(wait_ms);
+        if (wait_ms < 16) wait_ms *= 2;
     }
 }
 static bool sfz_execute(sfz_Build *b, bool *ran) {

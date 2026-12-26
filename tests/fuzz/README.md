@@ -61,7 +61,8 @@ Corpus adicional:
 
 - `corpus/depfile/{basic,escapes}`;
 - `corpus/msvc_json/{basic,paths}`;
-- `corpus/checkpoint/{current-A,legacy-8}` — o payload v8 exercita migração;
+- `corpus/checkpoint/{current-A,current-C,current-D,legacy-8}` — A/B antigos,
+  C/D compactos com descoberta compartilhada e o payload v8 de migração;
 - `corpus/cli/{options,typos,graph}`.
 
 Seeds malformados adicionados para cobertura dirigida de wire/path:

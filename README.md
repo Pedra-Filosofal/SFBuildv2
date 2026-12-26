@@ -376,14 +376,42 @@ legada, oráculo incremental, matriz de falhas, core conformance, `branch_guards
 de entradas inválidas, replay dos sete alvos de fuzz e receita CLI real, e faz
 união de linhas/branches pelo gcov. No Windows/GCC 16.2:
 
-- união: **4.742/6.137 linhas = 77,27%**; **4.170/6.492 branches = 64,23%**;
-- ganho sobre o primeiro baseline: **+355 linhas / +493 branches**;
-- `branch_guards.c`: 1.844 linhas e 1.294 branches únicos cobertos;
-- `internal_guards.c`: 450 linhas e 381 branches únicos (validation white-box).
-- teste legado isolado: 65,04% de linhas / 50,63% de branches;
+- união: **4.879/6.278 linhas = 77,72%**; **4.310/6.686 branches = 64,46%**;
+- ganho sobre o primeiro baseline: **+492 linhas / +633 branches**;
+- `branch_guards.c`: 1.863 linhas e 1.309 branches únicos cobertos;
+- `internal_guards.c`: 453 linhas e 384 branches únicos (validation white-box);
+- teste legado isolado: 65,34% de linhas / 50,77% de branches;
 - relatório estruturado: `tests/coverage/windows-gcc.json`;
 - interpretação e metodologia: `tests/coverage/README.md`.
 
 A cobertura de branches mostra lacunas reais em caminhos de erro/plataforma. O
 novo workflow `.github/workflows/coverage.yml` executa o mesmo script em Ubuntu
 e publica `coverage-summary.json` como artefato.
+
+## Correções de campo (2026-12-26)
+
+Regressões dedicadas em `tests/regression/reported_fixes.c` (CI Linux/macOS):
+
+- **Checkpoint compacto C/D:** componentes de descoberta são persistidos uma vez
+  por grupo compartilhado; componentes locais ficam na tabela por tarefa.
+  Checkpoints A/B antigos continuam legíveis. Um build de 64 tarefas × 1.024
+  dependências gera ~94 KB em vez de ~2,9 MB só de diagnósticos.
+- **Namespace estável:** o hash de lookup não inclui mais mtime/ctime/inode de
+  diretório; arquivos irrelevantes como `.txt` não invalidam o projeto, mas
+  novos headers/fontes relevantes continuam invalidando.
+- **Sem acesso nulo:** `sfz_free` suporta `tasks == NULL` após falha inicial de
+  `sfz_declare`; `sf_inspect`, `sf_clean` e `sf_analyze` com `workers=0` são
+  cobertos sem UBSan.
+- **Linker com flags:** a publicação staged usa a propriedade explícita
+  `stage_program_link` e localiza o argumento de `-o`; `-lm` não desativa a
+  preservação do executável anterior quando o linker falha.
+- **Diagnósticos O(1) amortizado:** componentes atuais usam índice hash de
+  `(coordenada, índice)`; inserir ocorrências repetidas não faz busca linear.
+- **EXPLAIN correto:** `dirty` é atualizado antes de emitir o evento, então o
+  primeiro build informa `SF_PENDING`, não `SF_REUSED`.
+- **Ambiente por tarefa:** o ambiente padrão continua no fingerprint da tarefa,
+  mas saiu do digest global de contexto; mudanças são atribuídas à coordenada
+  `SF_COORD_ENVIRONMENT`.
+- **Scheduler POSIX:** Linux usa `pidfd_open`+`poll` e macOS/BSD usa `kqueue`;
+  o fallback de polling, quando o kernel não suporta esses recursos, é
+  progressivamente espaçado.
