@@ -184,6 +184,36 @@ int main(void) {
     (void)sf_clean_c(NULL, "g_state", &unit, 1, "g_out/app");
     (void)sf_clean_c("g_src", "g_state", &unit, 1, NULL);
     (void)cunits; (void)no_cancel;
+
+    /* Render every explanation reason/coordinate into a sink file and walk all
+       event-kind reporting cases. This covers pure formatting branches. */
+    FILE *sink = fopen("g_explain_sink.txt", "wb"); assert(sink);
+    SF_Explanation wex = {0};
+    wex.path = "g_file"; wex.projection = SF_CONTENT; wex.producer = 1;
+    wex.task = 2; wex.root_task = 1; wex.root_valid = true; wex.root_path = "g_root";
+    wex.root_coordinate = SF_COORD_INPUT;
+    sfz_explain_human(sink, NULL);
+    wex.why = SF_WHY_NONE; sfz_explain_human(sink, &wex);
+    for (int why = 1; why <= (int)SF_WHY_GRANULARITY_UNAVAILABLE; why++) {
+        wex.why = (SF_Why)why;
+        wex.detail_available = false;
+        sfz_explain_human(sink, &wex);
+        wex.detail_available = true;
+        for (int coord = SF_COORD_NONE; coord <= SF_COORD_TIMESTAMP; coord++) {
+            wex.coordinate = (SF_Coordinate)coord;
+            sfz_explain_human(sink, &wex);
+        }
+    }
+    wex.why = SF_WHY_TIMESTAMP_STALE; wex.path = NULL; sfz_explain_human(sink, &wex);
+    wex.why = SF_WHY_DISCOVERY_OBSOLETE; wex.path = NULL; sfz_explain_human(sink, &wex);
+    wex.why = SF_WHY_PRODUCER_EQUIVALENT; wex.path = NULL; sfz_explain_human(sink, &wex);
+    wex.why = SF_WHY_ACTION_CHANGED; wex.detail_available = true; wex.coordinate = SF_COORD_DISCOVERY; wex.path = NULL;
+    sfz_explain_human(sink, &wex);
+    wex.why = SF_WHY_PRODUCER_EQUIVALENT; wex.path = "g_file"; wex.detail_available = false; wex.coordinate = SF_COORD_NONE;
+    sfz_explain_human(sink, &wex);
+    fclose(sink);
+    (void)sfz_why_code((SF_Why)999); (void)sfz_coord_name((SF_Coordinate)999);
+    (void)sfz_projection_name((SF_Projection)999);
     puts("BRANCH GUARDS OK");
     return 0;
 }

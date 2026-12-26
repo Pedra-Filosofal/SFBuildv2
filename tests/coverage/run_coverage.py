@@ -101,6 +101,12 @@ def main():
         run([str(exe)], cwd=d)
         collect("api_guards", d)
 
+        # 5b. Early internal declaration/distribution validation guards.
+        d = temp / "internal_guards"; d.mkdir(); exe = d / ("internal_guards" + SUFFIX)
+        compile_cov(gcc, ROOT / "tests/coverage/internal_guards.c", exe)
+        run([str(exe)], cwd=d)
+        collect("internal_guards", d)
+
         # 6. Deterministic fuzz-corpus/random replay through the standalone drivers.
         helper = temp / ("payload_helper" + SUFFIX)
         run([gcc, "-std=c11", "-O2", str(ROOT / "tests/fuzz/payload_helper.c"), "-o", str(helper)])
