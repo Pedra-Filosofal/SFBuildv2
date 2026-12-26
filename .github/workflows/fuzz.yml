@@ -21,25 +21,60 @@ jobs:
             source: fuzz_certificate
             corpus: certificate
             max_len: 262144
-            seconds: 90
+            seconds: 180
           - name: cache_manifest
             source: fuzz_cache_manifest
             corpus: cache_manifest
             max_len: 131072
-            seconds: 90
+            seconds: 180
           - name: dep_json
             source: fuzz_dep_json
             corpus: dep_json
             max_len: 131072
-            seconds: 90
+            seconds: 120
+          - name: depfile
+            source: fuzz_depfile
+            corpus: depfile
+            helper: true
+            max_len: 65536
+            seconds: 180
+          - name: msvc_json
+            source: fuzz_msvc_json
+            corpus: msvc_json
+            helper: true
+            max_len: 65536
+            seconds: 180
+          - name: checkpoint
+            source: fuzz_checkpoint
+            corpus: checkpoint
+            max_len: 262144
+            seconds: 240
+          - name: cli
+            source: fuzz_cli
+            corpus: cli
+            max_len: 8192
+            seconds: 120
     steps:
       - uses: actions/checkout@v5
       - name: Build libFuzzer target with ASan and UBSan
+        if: ${{ !matrix.helper }}
         env:
           TARGET: ${{ matrix.source }}
         run: |
           set -eu
           clang --version
+          clang -std=c11 -O1 -g -fno-omit-frame-pointer \
+            -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
+            -I"$GITHUB_WORKSPACE" "tests/fuzz/${TARGET}.c" \
+            -o "$RUNNER_TEMP/${TARGET}"
+      - name: Build libFuzzer target with helper command
+        if: matrix.helper
+        env:
+          TARGET: ${{ matrix.source }}
+        run: |
+          set -eu
+          clang -std=c11 -O2 tests/fuzz/payload_helper.c -o "$RUNNER_TEMP/payload_helper"
+          echo "SF_FUZZ_HELPER=$RUNNER_TEMP/payload_helper" >> "$GITHUB_ENV"
           clang -std=c11 -O1 -g -fno-omit-frame-pointer \
             -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
             -I"$GITHUB_WORKSPACE" "tests/fuzz/${TARGET}.c" \

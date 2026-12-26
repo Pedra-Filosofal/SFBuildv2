@@ -37,5 +37,18 @@ int main(int argc, char **argv) {
     b = slurp(paths.v[0], &n); assert(n > 11 + 32);
     assert(!memcmp(b, "SF-CACHE-1", 11)); spit("cache_payload.bin", b + 11, n - 11 - 32); free(b);
     sf_paths_free(&paths);
+    /* Full current checkpoint payload (magic included, checksum stripped). */
+    b = slurp("state", &n); assert(n > 32);
+    spit("checkpoint_payload.bin", b, n - 32); free(b);
+    /* Legacy version 8 (aggregate inventory only, no coordinate records). */
+    FILE *legacy = fopen("checkpoint8.bin", "wb"); assert(legacy);
+    sfz_Writer lw = {.f=legacy, .h=sf_priv_hash_init(), .ok=true};
+    sfz_Digest zero = {0}, fake_action = {1}, fake_result = {2};
+    sfz_write(&lw, "SF-PROFILE-8", 13); sfz_write32(&lw, 0); sfz_write32(&lw, 0);
+    sfz_write32(&lw, 1); sfz_write(&lw, zero, 32); sfz_write(&lw, fake_action, 32);
+    sfz_write(&lw, fake_result, 32); sfz_write32(&lw, 0);
+    assert(sfz_writer_done(&lw) && !fclose(legacy));
+    b = slurp("checkpoint8.bin", &n); assert(n > 32);
+    spit("checkpoint8_payload.bin", b, n - 32); free(b);
     puts("WIRE SEEDS OK"); return 0;
 }

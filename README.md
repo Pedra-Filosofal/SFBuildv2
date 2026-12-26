@@ -281,21 +281,24 @@ com o header atual. Relatório detalhado e comandos em
 Limitação: TCG single-vCPU não substitui hardware nativo; Valgrind rodou nos
 harnesses de núcleo/incremental; SSH foi loopback dentro da mesma VM.
 
-## Fuzzing dos parsers (primeira onda)
+## Fuzzing dos parsers
 
 Workflow `.github/workflows/fuzz.yml` no runner Ubuntu com Clang
-`-fsanitize=fuzzer,address,undefined`, 90 s por alvo e corpus versionado:
-`fuzz_certificate`, `fuzz_cache_manifest`, `fuzz_dep_json` (detalhes e limites
-em `tests/fuzz/README.md`). Smoke local Windows com driver determinístico
-standalone sob ASan/UBSan: 20.000 entradas aleatórias por alvo, mais seeds
-válidos certificado/cache, todos `STANDALONE FUZZ SMOKE OK`.
+`-fsanitize=fuzzer,address,undefined`, corpus versionado e estes alvos:
 
-Cobertura desta onda: leitura semântica de certificados, decoder de manifesto
-de cache e camada wire/path compartilhada; decoder lexical de strings JSON com
-escapes UTF-16. Ainda fora: fuzzing do parser semântico externo de
-dependências MSVC, `sfz_depfile` completo, CLI e decoder semântico completo de
-checkpoints/migrações. Esses pontos exigem contexto de build/CLI mínimo e
-permanecem como próxima iteração.
+- `fuzz_certificate` (180 s): certificado semântico completo;
+- `fuzz_cache_manifest` (180 s): manifesto de cache;
+- `fuzz_dep_json` (120 s): decoder lexical JSON/UTF-16;
+- `fuzz_depfile` (180 s): `sfz_depfile` completo via `sf_build` e helper real;
+- `fuzz_msvc_json` (180 s): schema externo + parser MSVC completo;
+- `fuzz_checkpoint` (240 s): `sfz_load` completo com seeds A atual e legado v8;
+- `fuzz_cli` (120 s): parser/validação de opções da CLI com `help` fixo.
+
+Smokes locais Windows/ASan+UBSan passaram para todos os alvos (detalhes,
+tamanhos e limitações em `tests/fuzz/README.md`). A execução coverage-guided
+longa está configurada para GitHub Actions; precisa ser confirmada no runner.
+As migrações antigas ainda têm seeds dirigidos no CI para v8/A; versões 5/6/7/
+9/B continuam cobertas apenas pelos testes direcionados de migração.
 
 ## Injeção de falhas e crash recovery (2026-12-26)
 

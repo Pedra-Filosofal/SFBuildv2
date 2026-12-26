@@ -46,17 +46,52 @@ targets under sanitizers with `SF_FUZZ_SMOKE_ITERS=0`, exit 0.
 
 ## Coverage limits / next iterations
 
-- The real coverage-guided libFuzzer run belongs to GitHub Actions Linux; it was
-  not run on the Windows host (runtime unsupported there).
-- `fuzz_dep_json` currently covers the bounded lexical decoder; the semantic
-  outer MSVC schema resolver is still covered by directed legacy tests, not
-  fuzzing.
-- Depfile full parser (`sfz_depfile`) and CLI argument parser are not yet
-  isolated fuzz targets; they require a minimal build/CLI context.
-- Certificate target covers full certificate semantic decode. Cache target
-  covers manifest decode; cache blob installation/GC remain directed tests.
-- Checkpoint wire/path primitives are covered through the certificate/manifest
-  targets, but the full checkpoint state/migration decoder still needs a seeded
-  semantic target with a valid profile context.
-- Any libFuzzer crash should be minimized and added under the corresponding
-  `corpus/` directory as a regression input before fixing is considered done.
+## Segunda onda — parsers semânticos completos (2026-12-26)
+
+Novos alvos no mesmo workflow/libFuzzer/ASan/UBSan:
+
+| Alvo | Superfície exercitada | Apoio |
+|---|---|---|
+| `fuzz_depfile.c` | `sfz_depfile` completo via `sf_build` público, incluindo comandos/descoberta/agrupamento | `payload_helper` copia a entrada mutada para `deps.sf-tmp.d` e `out/p` |
+| `fuzz_msvc_json.c` | schema externo + `sfz_read_msvc_deps` completo, Source/Includes/módulos/Unicode | mesmo helper em modo `msvc` |
+| `fuzz_checkpoint.c` | `sfz_load` completo via `sf_build(.plan=true)`: inventário, grupos, pares ação/resultado, coordenadas; inclui seed legado v8 | reaplica BLAKE2b após mutar o payload |
+| `fuzz_cli.c` | parser/validação de opções da CLI; `help` fixo evita builds/watch | split de bytes em até 64 argv, stdout/stderr silenciados durante a chamada |
+
+Corpus adicional:
+
+- `corpus/depfile/{basic,escapes}`;
+- `corpus/msvc_json/{basic,paths}`;
+- `corpus/checkpoint/{current-A,legacy-8}` — o payload v8 exercita migração;
+- `corpus/cli/{options,typos,graph}`.
+
+`make_wire_seeds.c` agora também extrai o payload do checkpoint atual e gera
+um checkpoint legado versão 8. O helper `fuzz_build_silent.h` silencia erros
+esperados somente durante `sf_build` em POSIX, preservando a saída do libFuzzer.
+
+Smoke local Windows/ASan+UBSan:
+
+- `fuzz_depfile` com seeds `basic` e `escapes` + 40 mutações cada: exit 0;
+- `fuzz_msvc_json` `basic`/`paths` + 40 mutações: exit 0 (seed `basic` aceito
+  sem diagnósticos de parse inválido);
+- `fuzz_cli` 2.000 entradas aleatórias: exit 0;
+- `fuzz_checkpoint` seeds current-A + legacy-8 + 200 e depois 15 mutações:
+  exit 0, sem erro de ferramenta.
+
+O workflow agora roda os novos alvos em Ubuntu com libFuzzer coverage-guided:
+`depfile` 180 s, `msvc_json` 180 s, `checkpoint` 240 s, `cli` 120 s; os três
+alvos anteriores foram estendidos para 180/180/120 s. O helper só é compilado
+para os alvos que o pedem via `matrix.helper`.
+
+## Limites restantes
+
+- A execução coverage-guided longa precisa ser confirmada no GitHub Actions;
+  este host Windows não tem runtime libFuzzer. Os smokes locais acima são
+  determinísticos, não substituem o corpus evolutivo do CI.
+- Checkpoint: seed atual A e migração v8; versões 5/6/7/9/B ainda dependem dos
+  testes direcionados de migração, não de seeds de fuzzing.
+- `fuzz_cli` fixa o comando `help` e foca parser/validação de opções; não
+  executa comandos de build/watch/distributed.
+- Cache blob instalação/GC, checkpoints antigos restantes e respostas do
+  executor remoto continuam cobertos por testes direcionados.
+- Qualquer crash deve ser minimizado e adicionado ao corpus correspondente como
+  regressão antes da correção ser considerada concluída.
