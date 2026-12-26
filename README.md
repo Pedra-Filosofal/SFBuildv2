@@ -257,6 +257,30 @@ em CI: SSH/distribuição remota real, fuzzers dos parsers, TSan nativo no Linux
 (o laboratório local anterior permanece como evidência separada) e benchmarks
 da versão final.
 
+## Laboratório Linux local (QEMU TCG, sem admin) — resultados
+
+Executado em `C:\Dev\SFBuildv2\.linux_lab` (artefatos locais ignorados pelo Git)
+com o header atual. Relatório detalhado e comandos em
+`tests/linux/RESULTS.md`.
+
+- **TSan (header atual):** workflow completo e 4 threads × builds independentes:
+  zero warnings, `WORKFLOW_DONE failures=0`, `RACE_STRESS_DONE bad=0`, status 0.
+- **Valgrind 3.22.0 (Ubuntu 24.04 na VM):** `core_conformance` e
+  `incremental_oracle 1 3`: zero errors, zero leaks, status 0. Necessário
+  atualizar `libc6` e `libc6-dbg` para a mesma versão 2.39-0ubuntu8.14; a
+  primeira tentativa com ld-linux mais antigo foi diagnosticada e corrigida no
+  laboratório.
+- **OpenSSH real 9.6p1 + distribuição:** `sshd` em `127.0.0.1:2222`, host key
+  conhecida, autenticação por chave Ed25519. Workspace compartilhado e mapeado
+  (bind mount local→`SF_Distributed.workspace`) passaram em build remoto,
+  reuso, edição de entrada, `sf_verify` e falha `exit 3` propagada. Log contém
+  sessões reais aceitas de root via 127.0.0.1.
+- Scripts: `tests/linux/build_rootfs.py`, `init-valgrind.sh`, `init-ssh.sh`,
+  harness `ssh_distributed.c`.
+
+Limitação: TCG single-vCPU não substitui hardware nativo; Valgrind rodou nos
+harnesses de núcleo/incremental; SSH foi loopback dentro da mesma VM.
+
 ## Próximos passos previstos na refatoração
 
 1. Oráculo executável independente (Python já instalado) e gerador de traces por

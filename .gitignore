@@ -18,3 +18,4 @@ __pycache__/
 .sf_fix/
 .tmp*/
 tmp*/
+.linux_lab/
