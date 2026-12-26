@@ -10,6 +10,7 @@ function RunGate([string]$title, [string[]]$argsList) {
 }
 RunGate 'Formal semantic core' @('-File', (Join-Path $root 'tools\run-formal-suite.ps1'))
 RunGate 'Horizontal incremental oracle' @('-File', (Join-Path $root 'tests\incremental\run-oracle.ps1'), '-Seeds', "$Seeds", '-Steps', "$Steps")
+RunGate 'Persistence fault matrix' @('-File', (Join-Path $root 'tests\faults\run-faults.ps1'))
 if (-not $SkipLegacy) {
     $legacyTmp = Join-Path $root '.tmp-full-legacy'
     if (Test-Path $legacyTmp) { Remove-Item -LiteralPath $legacyTmp -Recurse -Force }

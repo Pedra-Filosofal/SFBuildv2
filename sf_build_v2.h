@@ -707,6 +707,20 @@ int sf_wmain_at(int argc, wchar_t **argv, SF_Project project, const char *source
 #if defined(SF_BUILD_IMPLEMENTATION) && !defined(SF_BUILD_V2_IMPLEMENTED)
 #define SF_BUILD_V2_IMPLEMENTED
 
+/* Test-only deterministic fault points. Compiled out unless the test
+   translation unit defines SF_BUILD_TEST_FAULTS before including this header.
+   Return true from the hook to make the selected operation fail or, for the
+   AFTER variants, to simulate loss of the acknowledgement after it happened. */
+#ifdef SF_BUILD_TEST_FAULTS
+enum { SF_FAULT_STAGE = 1, SF_FAULT_PUBLISH_BEFORE, SF_FAULT_PUBLISH_AFTER,
+       SF_FAULT_LOCK, SF_FAULT_CHECKPOINT_SYNC, SF_FAULT_DIRECTORY_SYNC,
+       SF_FAULT_PRODUCT_BEFORE, SF_FAULT_PRODUCT_AFTER };
+static bool (*sf_test_fault_hook)(int point, const char *path);
+static bool sf_test_hit(int point, const char *path) {
+    return sf_test_fault_hook && sf_test_fault_hook(point, path);
+}
+#endif
+
 /* === 1B. Shared synchronous and resumable maintenance === */
 static SF_Result sf_priv_reject(SF_Transition *t, SF_Verdict why) {
     if (t->residual)
@@ -2667,6 +2681,13 @@ static bool sfz_bytes(const char *p, const sf_priv_Stat *expected, FILE *out, sf
    retain caller-owned streams and report failures before publication. */
 static FILE *sfz_stage(const char *p, char **tmp) {
     *tmp = sfz_cat(p, ".sf-tmp.XXXXXX", false);
+#ifdef SF_BUILD_TEST_FAULTS
+    if (sf_test_hit(SF_FAULT_STAGE, *tmp)) {
+        free(*tmp);
+        *tmp = NULL;
+        return NULL;
+    }
+#endif
     int fd = sf_priv_temp(*tmp);
     if (fd < 0) {
         free(*tmp);
@@ -2685,8 +2706,17 @@ static FILE *sfz_stage(const char *p, char **tmp) {
 static bool sfz_publish(FILE *f, char *tmp, const char *p, bool ok) {
     if (fclose(f))
         ok = false;
-    if (ok)
+#ifdef SF_BUILD_TEST_FAULTS
+    if (ok && sf_test_hit(SF_FAULT_PUBLISH_BEFORE, p))
+        ok = false;
+#endif
+    if (ok) {
         ok = sf_priv_replace(tmp, p);
+#ifdef SF_BUILD_TEST_FAULTS
+        if (ok && sf_test_hit(SF_FAULT_PUBLISH_AFTER, p))
+            ok = false;
+#endif
+    }
     if (!ok)
         sfz_remove(tmp);
     free(tmp);
@@ -5535,6 +5565,10 @@ static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
         }
     }
     bool ok = sfz_writer_done(&w);
+#ifdef SF_BUILD_TEST_FAULTS
+    if (ok && b->o.sync_checkpoint && sf_test_hit(SF_FAULT_CHECKPOINT_SYNC, b->p->state))
+        ok = false;
+#endif
     if (ok && b->o.sync_checkpoint) {
         ok = fflush(f) == 0;
 #ifdef _WIN32
@@ -5545,6 +5579,10 @@ static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
     }
     ok = sfz_publish(f, tmp, b->p->state, ok);
 #ifndef _WIN32
+#ifdef SF_BUILD_TEST_FAULTS
+    if (ok && b->o.sync_checkpoint && sf_test_hit(SF_FAULT_DIRECTORY_SYNC, b->p->state))
+        ok = false;
+#endif
     if (ok && b->o.sync_checkpoint) {
         char *parent = sf_path_parent(b->p->state);
         int dir = open(parent, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
@@ -5575,6 +5613,10 @@ static bool sfz_lock(sfz_Build *b) {
         return sf_priv_error("cannot create checkpoint directory; check for a file in its place or missing write permission", b->p->state);
     if (sfz_product(b->lock, &st) == SF_ERROR)
         return sf_priv_error("invalid checkpoint lock file", b->lock);
+#ifdef SF_BUILD_TEST_FAULTS
+    if (sf_test_hit(SF_FAULT_LOCK, b->lock))
+        return sf_priv_error("injected checkpoint lock failure", b->lock);
+#endif
     b->fd = sf_priv_lock(b->lock);
     return b->fd >= 0 && sfz_guard_clear(b->guard) && sfz_product(b->p->state, &st) != SF_ERROR;
 }
@@ -6311,8 +6353,18 @@ static bool sfz_finish_program(sfz_Job *job, const char *path, bool publish) {
         else if (access(job->staged, X_OK))
             ok = sf_priv_error("linked file is not executable", path);
 #endif
-        else if (!sf_priv_replace(job->staged, path))
-            ok = sf_priv_error("cannot replace executable; close it if running and check permissions", path);
+        else {
+#ifdef SF_BUILD_TEST_FAULTS
+            if (sf_test_hit(SF_FAULT_PRODUCT_BEFORE, path))
+                ok = false;
+#endif
+            if (ok && !sf_priv_replace(job->staged, path))
+                ok = sf_priv_error("cannot replace executable; close it if running and check permissions", path);
+#ifdef SF_BUILD_TEST_FAULTS
+            if (ok && sf_test_hit(SF_FAULT_PRODUCT_AFTER, path))
+                ok = false;
+#endif
+        }
     }
     if (!sfz_remove(job->staged))
         ok = sf_priv_error("cannot remove temporary link output", job->staged);

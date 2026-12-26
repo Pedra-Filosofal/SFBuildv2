@@ -297,6 +297,27 @@ dependências MSVC, `sfz_depfile` completo, CLI e decoder semântico completo de
 checkpoints/migrações. Esses pontos exigem contexto de build/CLI mínimo e
 permanecem como próxima iteração.
 
+## Injeção de falhas e crash recovery (2026-12-26)
+
+`tests/faults/fault_matrix.c` compila o header real com `SF_BUILD_TEST_FAULTS`
+(pontos de falha ausentes em builds normais) e passa por:
+
+- falha antes/depois do rename de produto staged e de checkpoint;
+- **crash real do processo** `_Exit(86)` antes/depois do rename do checkpoint,
+  com recuperação no processo pai;
+- falha de `_commit`/`fsync` do checkpoint, criação de temporário e lock;
+- falha de publicação de blob/entry do cache (store é best-effort e não falha o
+  build) e falha da primeira cópia de restauração com fallback de execução;
+- cancelamento cooperativo com `keep-going`: apenas uma tarefa inicia, build
+  retorna erro e nenhum checkpoint é promovido; próximo build converge;
+- fonte mutada durante o build: reobservação rejeita aceitação; próximo build
+  converge para o conteúdo novo.
+
+Resultado: `FAULT MATRIX OK`, exit 0. Também disponível como
+`tests/faults/run-faults.ps1`, `run-faults.sh`, etapa do
+`tools/run-full-suite.ps1` e do job Linux/GCC no workflow de portabilidade.
+Detalhes/limites em `tests/faults/README.md`.
+
 ## Próximos passos previstos na refatoração
 
 1. Oráculo executável independente (Python já instalado) e gerador de traces por
