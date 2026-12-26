@@ -1176,7 +1176,16 @@ int main(int argc, char **argv) {
     environment_contract();
     epoch_injection(argv[0]);
     temporal_contract(argv[0]);
+#ifdef _WIN32
     explanation_contract(argv[0]);
+#else
+    /* On macOS /var is a symlink to /private/var. sf_copy_file deliberately
+       rejects symlinked source path components, so pass a physical path just
+       as sf_priv_executable() does internally. */
+    char *physical_exe = realpath(argv[0], NULL);
+    explanation_contract(physical_exe ? physical_exe : argv[0]);
+    free(physical_exe);
+#endif
     output_safety_contract();
     native_project();
     msvc_dependency_json(argv[0]);
