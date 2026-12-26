@@ -1,0 +1,20 @@
+# Local portable toolchains and downloaded archives (hundreds of MB / GB)
+toolchains/
+.downloads/
+# Generated binaries and build output
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+*.pdbs
+tests/**/work/
+tests/incremental/work/
+tests/cbmc/cbmc_core_generated.c
+__pycache__/
+*.pyc
+# Temporary test logs and transient directories
+*.log
+.sf_fix/
+.tmp*/
+tmp*/

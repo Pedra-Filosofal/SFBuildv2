@@ -1,0 +1,82 @@
+name: SF Build v2 portability
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.compiler }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    env:
+      CC: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Horizontal incremental differential oracle (GCC/Clang)
+        run: sh tests/incremental/run-oracle.sh 20 25
+      - name: Legacy functional and incremental suite
+        run: sh tests/legacy/test_v2.sh
+      - name: AddressSanitizer + UndefinedBehaviorSanitizer
+        if: matrix.compiler == 'clang'
+        run: |
+          sh tests/legacy/test_v2.sh --sanitize
+          CFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all' \
+            CC=clang sh tests/incremental/run-oracle.sh 2 6
+
+  macos:
+    name: macOS Apple Clang
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      CC: clang
+    steps:
+      - uses: actions/checkout@v5
+      - name: Horizontal incremental differential oracle
+        run: sh tests/incremental/run-oracle.sh 10 15
+      - name: Legacy functional and incremental suite
+        run: sh tests/legacy/test_v2.sh
+      - name: Sanitizers on macOS if supported by the runner
+        run: sh tests/legacy/test_v2.sh --sanitize
+
+  msvc:
+    name: Windows MSVC native
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Locate Visual C++ x64 toolchain
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio with x64 C++ toolchain was not found.' }
+          "SF_VS_ROOT=$vs" >> $env:GITHUB_ENV
+      - name: Compile and run generic SF core conformance with cl
+        shell: cmd
+        run: |
+          call "%SF_VS_ROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          mkdir "%RUNNER_TEMP%\sf-core-msvc"
+          cl /nologo /std:c11 /utf-8 /D_CRT_SECURE_NO_WARNINGS "/I%GITHUB_WORKSPACE%" "/Fo%RUNNER_TEMP%\sf-core-msvc\core.obj" "/Fe%RUNNER_TEMP%\sf-core-msvc\core.exe" "%GITHUB_WORKSPACE%\tests\formal\core_conformance.c"
+          if errorlevel 1 exit /b 1
+          "%RUNNER_TEMP%\sf-core-msvc\core.exe"
+          if errorlevel 1 exit /b 1
+      - name: Build native project tests and exercise cl/link/lib
+        shell: cmd
+        run: |
+          call "%SF_VS_ROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          mkdir "%RUNNER_TEMP%\sf-v2-msvc"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c11 /utf-8 /D_CRT_SECURE_NO_WARNINGS "/I%GITHUB_WORKSPACE%" "/Fo%RUNNER_TEMP%\sf-v2-msvc\tests.obj" "/Fe%RUNNER_TEMP%\sf-v2-msvc\tests.exe" "%GITHUB_WORKSPACE%\tests\legacy\test_v2.c"
+          if errorlevel 1 exit /b 1
+          "%RUNNER_TEMP%\sf-v2-msvc\tests.exe" "%RUNNER_TEMP%\sf-v2-msvc" --msvc-only

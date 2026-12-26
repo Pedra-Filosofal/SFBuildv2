@@ -1,0 +1,234 @@
+# SFBuildv2 — ambiente de verificação e refatoração de testes
+
+Esta pasta é o workspace de refatoração do ambiente de testes do SF Build v2.
+O header de trabalho é `sf_build_v2.h` (cópia idêntica ao header validado em
+`C:\Dev\SFBuild`, SHA-256 `1809031F2D32D49BA59A8C5DD50646E356CE853DAD190F76D759F9CEB93AB07D`).
+
+## Ferramentas instaladas (2026-12-26)
+
+Instalação portátil dentro de `toolchains\`; nenhum privilégio de administrador
+foi necessário. As versões fixadas e os arquivos oficiais foram conferidos
+contra o `digest` SHA-256 publicado pela API do GitHub.
+
+| Ferramenta | Versão | Origem oficial | SHA-256 do artefato |
+|---|---|---|---|
+| Lean + Lake | 4.37.1 (`6be762c4573d467cf3159beda61a8e74cc269a36`) | `leanprover/lean4` tag `v4.37.1`, `lean-4.37.1-windows.zip` | `9D68C16E1B2C98CC7FFD6540FFAA1C4BC58CB0690263A7D7C892FE9D329DF463` |
+| CBMC + ferramentas | 6.11.0 | `diffblue/cbmc` release `cbmc-6.11.0`, `cbmc-6.11.0-win64.msi` | `8DCB29C2E91329898ECDE5B79198DAD2F4B5EBC5CB6B7D15E892C4FE26C6EA53` |
+
+Os arquivos de download foram removidos após extração; os hashes acima ficam
+como registro de proveniência.
+
+Layout:
+
+```text
+C:\Dev\SFBuildv2\
+  sf_build_v2.h
+  toolchains\
+    lean-4.37.1-windows\bin\{lean.exe,lake.exe,...}
+    cbmc-6.11.0\bin\{cbmc.exe,goto-analyzer.exe,goto-instrument.exe,...}
+  tools\
+    env.ps1          # dot-source para PATH/LEAN_HOME/CBMC_HOME nesta sessão
+    env.cmd          # call para cmd.exe
+    check-tools.ps1  # versões + smoke tests (Lean e CBMC)
+  tests\
+    smoke\LeanSmoke.lean
+    smoke\cbmc_smoke.c
+    smoke\cbmc_include_smoke.c
+  README.md
+```
+
+Os diretórios `bin` das duas toolchains também foram acrescentados ao `PATH`
+do usuário no Windows; terminais novos devem encontrar `lean`, `lake` e `cbmc`.
+Para a sessão atual ou scripts, prefira fixar via:
+
+```powershell
+. C:\Dev\SFBuildv2\tools\env.ps1
+lean --version
+lake --version
+cbmc --version
+```
+
+```bat
+call C:\Dev\SFBuildv2\tools\env.cmd
+```
+
+Verificação de integridade e smoke:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\SFBuildv2\tools\check-tools.ps1
+```
+
+## Notas operacionais
+
+- **Lean:** o arquivo fonte deve ser salvo em UTF-8 **sem BOM**; BOM no início
+  provoca `expected token` em `1:0`. O executável standalone inclui biblioteca,
+  `lake` e táticas; o smoke prova `Nat.add_zero` e avalia `2 + 2` (`4`).
+- **CBMC:** esta build Windows não inclui `goto-cc.exe` e procura `cl.exe` por
+  padrão; sem MSVC, use `--gcc` para o pré-processador GCC. O smoke sem headers
+  do sistema foi verificado com sucesso (`VERIFICATION SUCCESSFUL`). Headers
+  MinGW completos como `<stddef.h>` ainda esbarram no parser CBMC desta versão;
+  para harnesses de verificação formal, usar declarações mínimas próprias ou
+  headers de stub do CBMC, evitando `<stdio.h>`/`<stdlib.h>` do MinGW.
+- Não usar benchmarks com frequência; esta pasta ainda não tem harnesses de
+  performance.
+
+## Núcleo semântico formalizado (2026-12-26)
+
+- `tests/formal/SFModel.lean`: modelo executável independente do núcleo `SF`
+  (fases, residual abstrato, respostas de R/I/Q/P, eventos de liberação e
+  chamada de P).
+- 18 checkers fechados de domínio finito provados por `native_decide`:
+  reuso só afirmativo e nunca sem histórico; `P` só após `begin pending` +
+  `start` bem-sucedido, no máximo uma vez; `P` nunca em query; `start` só em
+  READY; `collect` só em RUNNING; `collect` executado exige P=true, R afirmativo,
+  Q(STABLE)=TRUE e I(COMPLETE)=TRUE; residual antigo liberado exatamente uma vez
+  no sucesso e antigo/novo exatamente uma vez cada na falha; dispose em RUNNING
+  recusa e preserva; dispose fora de RUNNING libera uma vez; take em RUNNING
+  recusa; estado rejeitado não aceita start/collect; saída de `maintain` é
+  coerente (nunca PENDING; erro → out NULL e sem residual; sucesso → residual
+  entregue ao chamador).
+- **Defeito real encontrado e corrigido:** `sf_begin` aceitava `s->Q == NULL`
+  quando `history == NULL`, podendo retornar `READY`; `sf_start` depois recusava
+  por falta de Q, violando o contrato “begin READY concede uma admissão a P”.
+  `sf_begin` agora exige R, I, Q e release em todo descritor válido; P continua
+  opcional para consultas. A correção foi aplicada em
+  `C:\Dev\SFBuildv2\sf_build_v2.h` e espelhada em `C:\Dev\SFBuild\sf_build_v2.h`.
+- `tests/formal/core_conformance.c`: harness C com ghost counters de tokens
+  vivos/liberados e chamadas a P; cobre Q ausente, R falso com residual parcial,
+  sem histórico, reuso afirmativo, Q UNKNOWN/FALSE/EVAL_ERROR, maintain sucesso,
+  P falso, P ausente, Q(STABLE) falso, I após falso, query sem P, collect em
+  IDLE e result_eq. Resultado: `core conformance OK`.
+
+Execução:
+
+```powershell
+. C:\Dev\SFBuildv2\tools\env.ps1
+lean C:\Dev\SFBuildv2\tests\formal\SFModel.lean          # exit 0; 18 checkers true
+gcc -std=c11 -O2 -Wall -Wextra -Werror `
+  C:\Dev\SFBuildv2\tests\formal\core_conformance.c -o C:\Dev\SFBuildv2\tests\formal\core_conformance.exe
+C:\Dev\SFBuildv2\tests\formal\core_conformance.exe       # core conformance OK
+```
+
+### CBMC, oráculo diferencial e gate único (concluídos)
+
+- `tests/cbmc/build_cbmc_harness.py` extrai o código real do núcleo de
+  `sf_build_v2.h` (marcadores 1A/1B), substitui apenas tipos escalares por
+  typedefs mínimos e anexa `core_harness_body.c`. CBMC 6.11 com
+  `--gcc --unwind 10 --unwinding-assertions` verificou **0 de 592 propriedades
+  falharam — VERIFICATION SUCCESSFUL**, cobrindo Q ausente, R com residual
+  parcial, begin/reuse/pending/rejeição, collect sucesso/falha, maintain com
+  P ausente/falso/verdadeiro, query, dispose e take, inclusive checagem de
+  ponteiros/limites e contadores de liberação.
+- `tests/oracle/run_differential.py`: oráculo executável independente em Python,
+  BFS do domínio abstrato (6 estados abstratos, 3072 arestas de begin) e
+  geração de vetores. `trace_runner.c` compila o header real e compara
+  `BEGIN` exaustivo + `MAINT` aleatório: **4512 casos, 0 divergências**.
+- **Gate permanente único:** `tools/run-formal-suite.ps1` executa Lean + C
+  conformance + geração/CBMC + diferencial Python. Resultado final:
+  `FORMAL SUITE OK` (exit 0).
+
+## Primeiro gate horizontal: incremental × rebuild limpo (2026-12-26)
+
+`tests/incremental/differential_oracle.c` exercita o motor real `sf_build`
+através de `SF_Profile`/`SF_Step`, arquivos e processos reais, usando um helper
+determinístico `map` (XOR por chave/índice de entrada) e DAGs aleatórios de
+4–8 tarefas sobre 3 fontes editáveis.
+
+Para cada cenário/cada mutação aleatória:
+
+1. executa build incremental e exige sucesso;
+2. executa imediatamente outro build sem mudanças e exige `SF_REUSED` com
+   **zero eventos `SF_EVENT_START`**;
+3. recria um diretório oráculo contendo apenas as fontes atuais (sem estado,
+   checkpoint, cache ou produtos antigos), executa build limpo com o mesmo
+   perfil/grafo e compara **todos os produtos demandados byte a byte**.
+
+Cenários determinísticos: build inicial, no-op, edição de fonte, reescrita dos
+mesmos bytes, corrupção de produto, remoção de produtor intermediário e mudança
+de argumento/chave da ação.
+
+Modelo aleatório: ações de editar fonte, reescrever/tocar fonte, apagar produto,
+corromper produto e alterar chave/ação da tarefa. PRNG xorshift com semente
+determinística (reportar seed/step/ação em falha).
+
+Resultado da execução de qualificação:
+
+```text
+deterministic scenarios: 7 ok
+model differential: seeds=20 steps=25 incremental_builds=520 noops_checked=500 clean_oracles=500 errors=0
+DIFFERENTIAL ORACLE OK
+```
+
+Execução reproduzível:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\SFBuildv2\tests\incremental\run-oracle.ps1 -Seeds 20 -Steps 25
+```
+
+O oráculo foi ampliado com cenários determinísticos estendidos:
+
+- **múltiplas saídas por tarefa**: produtor `split` publica `out/m0` e `out/m1`;
+  consumidores dependem de saídas distintas; corrupção/remoção de uma saída força
+  reparo consistente de todas; edição de fonte propaga e no-op final reutiliza;
+- **`SF_CONTENT`**: reescrever os mesmos bytes com novo timestamp reutiliza;
+  mudar conteúdo executa e produz o resultado esperado;
+- **`SF_EXISTS`**: mudar conteúdo mantendo existência reutiliza por contrato;
+  corromper o produto força execução e regeneração;
+- **`SF_STAMP`**: reescrita dos mesmos bytes com timestamp novo executa;
+- **cache compartilhado**: build frio executa; remover saída e trocar para um
+  estado novo restaura do cache com zero `START`; no-op seguinte retorna
+  `SF_REUSED`.
+
+Ainda fora do modelo aleatório: projeções não padrão no gerador, cache sob
+corrupção no modelo, checkpoints antigos, falhas de processo e concorrência.
+
+## Suíte funcional legada migrada e gate unificado (2026-12-26)
+
+`tests/legacy/` contém cópia adaptada de `test_v2.c`, `test_v2.ps1` e
+`test_v2.sh`: o script resolve o header pelo `SFBuildv2` em vez de duplicá-lo.
+A suíte cobre os contratos funcionais e incrementais amplos já existentes
+(perfis, cache, checkpoints, explicações, CLI, falhas etc.).
+
+- Migração validada em `tests/legacy/test_v2.ps1 -Compiler gcc`: **exit 0**,
+  `v2 OK`, `Passed default`, `Passed sf_build_v2.h`.
+- O mesmo script no workspace novo passou também com `-Compiler clang`
+  (21 s, exit 0) e `-Sanitize` (ASan+UBSan, 55 s, exit 0); logs em
+  `tests/legacy/last-run-{gcc,clang,sanitize}.log`.
+- `tools/run-full-suite.ps1` executa o gate formal + oráculo diferencial
+  horizontal + suíte legada GCC. Validação reduzida (Seeds=2, Steps=3):
+  **FULL SUITE OK**, exit 0. A qualificação do modelo continua sendo
+  20 seeds × 25 steps: 520 builds incrementais, 500 no-ops, 500 oráculos
+  limpos, zero erros.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\SFBuildv2\tools\run-full-suite.ps1 -Seeds 20 -Steps 25
+```
+
+Validação final do objetivo ativo:
+
+- suíte legada `-Profiles` (BASELINE/SPEED/MEMORY/BALANCED): exit 0, 88 s;
+- suíte legada `-Matrix` (8 máscaras de busca × 4 reduções): exit 0, **32
+  realizações `v2 OK`**, 355 s;
+- `tools/run-full-suite.ps1 -Seeds 20 -Steps 25`: **FULL SUITE OK**, exit 0,
+  199 s, registro em `tests/full-suite-final.log`;
+- dentro desse gate: formal `VERIFICATION SUCCESSFUL`, diferencial do núcleo
+  4512 casos/0 divergências, incremental 520 builds/500 no-ops/500 oráculos
+  limpos/0 erros, suíte legada GCC `v2 OK`/`Passed default`/`Passed
+  sf_build_v2.h`.
+
+Logs adicionais: `tests/legacy/last-run-{profiles,matrix}.log`.
+
+Nenhum bug novo do motor apareceu nesta etapa; todas as falhas observadas
+durante a implementação foram do próprio harness e foram corrigidas. Ambientes
+Não disponíveis localmente (MSVC real, macOS/Linux nativos, SSH real remoto)
+permanecem fora da evidência executada; o contrato do código para eles não foi
+promovido a suportado por estes testes.
+
+## Próximos passos previstos na refatoração
+
+1. Oráculo executável independente (Python já instalado) e gerador de traces por
+   BFS exaustivo + random walk, usado em testes diferenciais contra o C.
+2. Harnesses CBMC com asserções de fase/ownership/chamadas para bounded model
+   checking do núcleo C.
+3. Integrar tudo como gate permanente de regressão, mantendo a suíte funcional
+   existente em `C:\Dev\SFBuild` como oráculo de regressão até a migração.
