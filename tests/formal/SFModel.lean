@@ -140,8 +140,9 @@ def countP : List Event → Nat
   | Event.release _ :: es => countP es
 
 /-! ## Safety properties, checked by exhaustive evaluation over the finite
-callback-response domain. `native_decide` proves each closed Boolean checker
-(equality of Bool is decidable; no axioms beyond Lean's native evaluation). -/
+callback-response domain. `start`, `dispose` and `take` are closed by the
+Lean kernel's `decide`; the larger finite checkers still use `native_decide`
+(trusted native evaluation). See tests/formal/README.md for the trust base. -/
 
 def allTruth : List Truth := [unknown, yes, no, evalError]
 def allPhase : List Phase := [idle, conditional, ready, running, accepted, rejected]
@@ -251,7 +252,7 @@ def checkRejected : Bool :=
 
 theorem reused_implies_affirmative : checkReuseAffirmative = true := by native_decide
 theorem rejected_begin_clears_residual : checkRejectedBegin = true := by native_decide
-theorem start_only_ready : checkStartOnlyReady = true := by native_decide
+theorem start_only_ready : checkStartOnlyReady = true := by decide
 theorem collect_only_running : checkCollectOnlyRunning = true := by native_decide
 theorem collect_executed_requires_affirmative : checkExecutedAffirmative = true := by native_decide
 theorem collect_executed_retains_new : checkExecutedRetainsNew = true := by native_decide
@@ -263,9 +264,9 @@ theorem maintain_never_pending : checkMaintainNeverPending = true := by native_d
 theorem maintain_error_output_null_and_no_residual : checkMaintainErrorClean = true := by native_decide
 theorem maintain_success_owns_output : checkMaintainSuccessOwnsOutput = true := by native_decide
 theorem query_never_calls_p : checkQueryNeverP = true := by native_decide
-theorem dispose_running_refuses_and_keeps_residual : checkDisposeRunningRefuses = true := by native_decide
-theorem dispose_non_running_releases_once : checkDisposeReleasesOnce = true := by native_decide
-theorem take_running_refuses : checkTakeRunningRefuses = true := by native_decide
+theorem dispose_running_refuses_and_keeps_residual : checkDisposeRunningRefuses = true := by decide
+theorem dispose_non_running_releases_once : checkDisposeReleasesOnce = true := by decide
+theorem take_running_refuses : checkTakeRunningRefuses = true := by decide
 theorem rejected_no_new_work : checkRejected = true := by native_decide
 theorem result_eq_identity (q : Truth) : resultEq q = q := rfl
 

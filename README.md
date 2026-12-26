@@ -318,6 +318,31 @@ Resultado: `FAULT MATRIX OK`, exit 0. Também disponível como
 `tools/run-full-suite.ps1` e do job Linux/GCC no workflow de portabilidade.
 Detalhes/limites em `tests/faults/README.md`.
 
+## Fortalecimento formal (2026-12-26)
+
+- **CI formal:** `.github/workflows/formal.yml` Ubuntu 24.04 com cache de
+  `~/.cache/sf-formal`, downloads oficiais com SHA-256 fixado (Lean 4.37.1
+  Linux e CBMC 6.11.0 Ubuntu 24.04) e `tests/formal/run-ci.sh` (3 arquivos Lean
+  + C conformance + Python diferencial + CBMC).
+- **BuildKernel.lean:** especificação formal construtiva do kernel puro de
+  decisão — `CONTENT/STAMP/EXISTS`, `DEFAULT` por bytes, igualdade de ação,
+  completude/staleness, motivos de reuso e reinspection/early cutoff. Provas:
+  reuso exige completa, não-stale, ação e resultado iguais; cada gate falso
+  impede reuso; cada projeção omite exatamente as propriedades certificadas;
+  evidência pós-produtor ainda matching reutiliza.
+- **Checkpoint.lean:** máquina formal de publicação/recovery com hipóteses de SO
+  explícitas. Temporário parcial/lixo nunca é aceito; falha ou crash antes do
+  replace mantém a versão antiga; depois do replace a nova é completa; falha de
+  dir-fsync só admite antiga ou nova completa.
+- **SFModel.lean:** 4 invariantes pequenas (`start`, `dispose`, `take`) agora
+  são fechadas pelo `decide` do kernel; 14 checkers finitos grandes ainda usam
+  `native_decide` (base de confiança documentada). `BuildKernel` e `Checkpoint`
+  são totalmente construtivos, sem `native_decide`.
+- **Limite explícito:** não há prova C↔Lean; a ligação é empírica em camadas
+  (Lean/especificação → oráculo executável → CBMC/diferencial C → sistema).
+  O motor especializado não executa o kernel Lean literalmente. Documento:
+  `tests/formal/README.md`.
+
 ## Próximos passos previstos na refatoração
 
 1. Oráculo executável independente (Python já instalado) e gerador de traces por

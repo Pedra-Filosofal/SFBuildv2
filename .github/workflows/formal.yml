@@ -1,0 +1,54 @@
+name: SF Build v2 formal gate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formal:
+    name: Lean + CBMC + differential oracle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cache pinned formal toolchains
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/sf-formal/lean-4.37.1
+            ~/.cache/sf-formal/cbmc-6.11.0
+          key: sf-formal-linux-x64-lean-4.37.1-cbmc-6.11.0-v1
+      - name: Install pinned toolchains on cache miss
+        run: |
+          set -euo pipefail
+          base="$HOME/.cache/sf-formal"
+          mkdir -p "$base"
+          if [ ! -x "$base/lean-4.37.1/bin/lean" ]; then
+            curl -fL --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" \
+              https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+            echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  $RUNNER_TEMP/lean.tar.zst" | sha256sum -c -
+            mkdir -p "$base/lean-4.37.1"
+            tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$base/lean-4.37.1" --strip-components=1
+          fi
+          if [ ! -x "$base/cbmc-6.11.0/usr/bin/cbmc" ]; then
+            curl -fL --retry 3 -o "$RUNNER_TEMP/cbmc.deb" \
+              https://github.com/diffblue/cbmc/releases/download/cbmc-6.11.0/ubuntu-24.04-cbmc-6.11.0-Linux.deb
+            echo "b3721aa541038384d7801ea3aeabbcddc3e8845ac8f1cbff637cf8dec7481ac8  $RUNNER_TEMP/cbmc.deb" | sha256sum -c -
+            mkdir -p "$base/cbmc-6.11.0"
+            dpkg-deb -x "$RUNNER_TEMP/cbmc.deb" "$base/cbmc-6.11.0"
+          fi
+          echo "$base/lean-4.37.1/bin" >> "$GITHUB_PATH"
+          echo "$base/cbmc-6.11.0/usr/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$base/cbmc-6.11.0/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+      - name: Show pinned tool versions
+        run: |
+          lean --version
+          cbmc --version
+          gcc --version | head -n 1
+          python3 --version
+      - name: Run formal gate
+        run: bash tests/formal/run-ci.sh

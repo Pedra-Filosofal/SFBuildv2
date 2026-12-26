@@ -11,6 +11,8 @@ function Check([string]$name, [scriptblock]$body) {
     if ($LASTEXITCODE -ne 0) { throw "$name failed (exit $LASTEXITCODE)" }
 }
 Check 'Lean formal model + 18 proofs' { & "$leanHome\lean.exe" (Join-Path $root 'tests\formal\SFModel.lean') }
+Check 'Lean constructive build-decision kernel' { & "$leanHome\lean.exe" (Join-Path $root 'tests\formal\BuildKernel.lean') }
+Check 'Lean checkpoint publication/recovery' { & "$leanHome\lean.exe" (Join-Path $root 'tests\formal\Checkpoint.lean') }
 Check 'C conformance harness (ghost ownership)' {
     $exe = Join-Path $root 'tests\formal\core_conformance.exe'
     & gcc -std=c11 -O2 -Wall -Wextra -Werror (Join-Path $root 'tests\formal\core_conformance.c') -o $exe
