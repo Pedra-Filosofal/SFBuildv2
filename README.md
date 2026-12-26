@@ -368,3 +368,18 @@ Detalhes/limites em `tests/faults/README.md`.
    checking do núcleo C.
 3. Integrar tudo como gate permanente de regressão, mantendo a suíte funcional
    existente em `C:\Dev\SFBuild` como oráculo de regressão até a migração.
+
+## Cobertura quantificada
+
+`tests/coverage/run_coverage.py` instrumenta GCC `--coverage -O0`, executa suíte
+legada, oráculo incremental, matriz de falhas, core conformance e receita CLI
+real, e faz união de linhas/branches pelo gcov. No Windows/GCC 16.2:
+
+- união: **4.387/6.137 linhas = 71,48%**; **3.677/6.492 branches = 56,64%**;
+- teste legado isolado: 65,04% de linhas / 50,63% de branches;
+- relatório estruturado: `tests/coverage/windows-gcc.json`;
+- interpretação e metodologia: `tests/coverage/README.md`.
+
+A cobertura de branches mostra lacunas reais em caminhos de erro/plataforma. O
+novo workflow `.github/workflows/coverage.yml` executa o mesmo script em Ubuntu
+e publica `coverage-summary.json` como artefato.

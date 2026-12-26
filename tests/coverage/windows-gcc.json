@@ -1,0 +1,55 @@
+{
+  "toolchain": "gcc.EXE",
+  "source": "sf_build_v2.h",
+  "note": "Union across independent instrumented programs; lines hit if any program executes them. Windows conditional code is included on Windows.",
+  "union": {
+    "lines_total": 6137,
+    "lines_hit": 4387,
+    "line_pct": 71.48,
+    "branches_total": 6492,
+    "branches_taken": 3677,
+    "branch_pct": 56.64
+  },
+  "programs": {
+    "legacy": {
+      "lines_total": 6119,
+      "lines_hit": 3980,
+      "line_pct": 65.04,
+      "branches_total": 6464,
+      "branches_taken": 3273,
+      "branch_pct": 50.63
+    },
+    "incremental": {
+      "lines_total": 6119,
+      "lines_hit": 2010,
+      "line_pct": 32.85,
+      "branches_total": 6464,
+      "branches_taken": 1429,
+      "branch_pct": 22.11
+    },
+    "faults": {
+      "lines_total": 6137,
+      "lines_hit": 2077,
+      "line_pct": 33.84,
+      "branches_total": 6492,
+      "branches_taken": 1506,
+      "branch_pct": 23.2
+    },
+    "core": {
+      "lines_total": 6119,
+      "lines_hit": 88,
+      "line_pct": 1.44,
+      "branches_total": 6464,
+      "branches_taken": 59,
+      "branch_pct": 0.91
+    },
+    "cli_recipe": {
+      "lines_total": 6119,
+      "lines_hit": 2683,
+      "line_pct": 43.85,
+      "branches_total": 6464,
+      "branches_taken": 2005,
+      "branch_pct": 31.02
+    }
+  }
+}

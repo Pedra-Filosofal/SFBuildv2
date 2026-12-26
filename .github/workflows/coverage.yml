@@ -1,0 +1,28 @@
+name: SF Build v2 coverage
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: GCC line and branch coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run quantified coverage
+        run: |
+          gcc --version | head -n 1
+          gcov --version | head -n 1
+          python3 tests/coverage/run_coverage.py --output coverage-summary.json
+      - name: Upload coverage summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-summary
+          path: coverage-summary.json
+          if-no-files-found: error
