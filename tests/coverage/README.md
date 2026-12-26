@@ -36,7 +36,7 @@ Relatório estruturado: [`windows-gcc.json`](windows-gcc.json).
 | fault matrix | 2.077 / 6.137 = 33,84% | 1.506 / 6.492 = 23,20% |
 | core conformance | 88 / 6.119 = 1,44% | 59 / 6.464 = 0,91% |
 | **api branch guards** | **1.844 / 6.119 = 30,14%** | **1.294 / 6.464 = 20,02%** |
-| **internal guards** | **331 / 6.119 = 5,41%** | **246 / 6.464 = 3,81%** |
+| **internal guards** | **450 / 6.119 = 7,35%** | **381 / 6.464 = 5,89%** |
 | fuzz_certificate replay | 297 / 6.119 | 138 / 6.464 |
 | fuzz_cache_manifest replay | 323 / 6.119 | 148 / 6.464 |
 | fuzz_dep_json replay | 81 / 6.119 | 57 / 6.464 |
@@ -45,7 +45,7 @@ Relatório estruturado: [`windows-gcc.json`](windows-gcc.json).
 | fuzz_checkpoint replay | 1.080 / 6.119 | 719 / 6.464 |
 | fuzz_cli replay | 162 / 6.119 | 150 / 6.464 |
 | CLI recipe | 2.683 / 6.119 = 43,85% | 2.005 / 6.464 = 31,02% |
-| **união** | **4.697 / 6.137 = 76,54%** | **4.080 / 6.492 = 62,85%** |
+| **união** | **4.706 / 6.137 = 76,68%** | **4.102 / 6.492 = 63,19%** |
 
 A união considera uma linha coberta se qualquer programa executou a linha;
 branch é coberto se qualquer programa o tomou. O total de linhas/branches
@@ -57,24 +57,24 @@ Windows está presente nos números desta execução.
 
 | Métrica | Primeiro baseline (5 programas) | Após guards + replay de fuzz |
 |---|---:|---:|
-| Linhas | 4.387 / 6.137 = 71,48% | **4.697 / 6.137 = 76,54%** |
-| Branches | 3.677 / 6.492 = 56,64% | **4.080 / 6.492 = 62,85%** |
-| Branches ganhos | — | **+403 (+6,21 p.p.)** |
-| Linhas ganhas | — | **+310 (+5,06 p.p.)** |
+| Linhas | 4.387 / 6.137 = 71,48% | **4.706 / 6.137 = 76,68%** |
+| Branches | 3.677 / 6.492 = 56,64% | **4.102 / 6.492 = 63,19%** |
+| Branches ganhos | — | **+425 (+6,55 p.p.)** |
+| Linhas ganhas | — | **+319 (+5,20 p.p.)** |
 
 O teste legado isolado permanece 65,04% de linhas; a diferença principal para a
 união vem agora de branch_guards e do replay dos parsers/fuzzers.
 
 ## Interpretação
 
-- Cobertura de **linhas 76,54%** é razoável para um único header com backends
+- Cobertura de **linhas 76,68%** é razoável para um único header com backends
   Linux/macOS/Windows, distribuição, cache e explicação; **não** significa que
   74% dos comportamentos contractuais estão provados.
-- Cobertura de **branches 62,85%** melhorou de 56,64%, mas ainda mostra muitos
+- Cobertura de **branches 63,19%** melhorou de 56,64%, mas ainda mostra muitos
   caminhos de erro, plataforma e combinações que a suíte atual não executa. É
   uma métrica de lacuna, não um selo de qualidade.
 - `branch_guards.c` adiciona 1.844 linhas e 1.294 branches únicos cobertos;
-  `internal_guards.c` adiciona 331 linhas/246 branches; replay de fuzz parsers
+  `internal_guards.c` adiciona 450 linhas/381 branches; replay de fuzz parsers
   cobre caminhos que os testes direcionados não atingem.
 - A cobertura de branches do Windows não inclui caminhos `#ifndef _WIN32`; o
   workflow Linux pode gerar números diferentes por `#ifdef`.

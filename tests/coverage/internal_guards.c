@@ -14,6 +14,12 @@ static bool try_declare(SF_Profile *p, bool commands) {
     if (b.tasks) sfz_free(&b);
     return ok;
 }
+static bool declare_with(SF_Profile *p, SF_Options o, bool commands) {
+    sfz_Build b = {0}; b.p = p; b.o = o;
+    bool ok = sfz_declare(&b, commands);
+    if (b.tasks) sfz_free(&b);
+    return ok;
+}
 static bool try_dist(sfz_Build *b, SF_Distributed *d) {
     b->o.distributed = d;
     return sfz_distribute_init(b);
@@ -96,6 +102,39 @@ int main(void) {
     co = (SF_Options){.cache=true}; assert(sfz_c_object_policy(&cp,&co,false)==NULL);
     co = (SF_Options){0}; free((void *)sfz_c_object_policy(&cp,&co,false));
     co = (SF_Options){0}; free((void *)sfz_c_object_policy(&cp,&co,true));
+
+    /* Additional declare input/projection/policy/bytes/trees guards. */
+    p=(SF_Profile){.root="i_src",.state="i_state_y",.steps=&s,.n=1,.workers=1};
+    { const char *badin[]={NULL}; s=good; s.in=badin; assert(!declare_with(&p,(SF_Options){0},true)); }
+    { const char *badin[]={""}; s=good; s.in=badin; assert(!declare_with(&p,(SF_Options){0},true)); }
+    { const char *badin[]={"i_state_y.remote-pending/x"}; s=good; s.in=badin; assert(!declare_with(&p,(SF_Options){0},true)); }
+    { const char *badin[]={"bad:name"}; s=good; s.in=badin; s.depfile="deps.d"; assert(!declare_with(&p,(SF_Options){0},true)); }
+    { const char *ownin[]={"i_out/p"}; s=good; s.in=ownin; assert(!declare_with(&p,(SF_Options){0},true)); }
+    { s=good; s.depfile=NULL; SF_Step goodcopy=s; (void)goodcopy; }
+    { unsigned char *loc=(unsigned char[]){4}; const unsigned char *const lrows[]={loc};
+      s=good; s.depfile=NULL; assert(!declare_with(&p,(SF_Options){.local=lrows},true)); }
+    { SF_Projection row[]={(SF_Projection)99}; const SF_Projection *rows[]={row};
+      s=good; s.depfile=NULL; assert(!declare_with(&p,(SF_Options){.projection=rows},true)); }
+    { unsigned char *loc=(unsigned char[]){SF_CONTENT}; const unsigned char *const lrows[]={loc};
+      SF_Projection row[]={SF_CONTENT}; const SF_Projection *rows[]={row};
+      s=good; s.depfile=NULL; assert(!declare_with(&p,(SF_Options){.local=lrows,.projection=rows},true)); }
+    { const char *badbytes1[]={NULL}; s=good; s.depfile=NULL; assert(!declare_with(&p,(SF_Options){.bytes=badbytes1,.nbytes=1},true)); }
+    { const char *badbytes2[]={""}; assert(!declare_with(&p,(SF_Options){.bytes=badbytes2,.nbytes=1},true)); }
+    { const char *badbytes3[]={"../escape"}; (void)declare_with(&p,(SF_Options){.bytes=badbytes3,.nbytes=1},true); }
+    { s=good; s.depfile=NULL; assert(!declare_with(&p,(SF_Options){.trees=NULL,.ntrees=1},true)); }
+    { const char *trees[]={"no-such-tree"}; assert(!declare_with(&p,(SF_Options){.trees=trees,.ntrees=1},true)); }
+    { const char *trees[]={"i_src"}; assert(!declare_with(&p,(SF_Options){.trees=trees,.ntrees=1},true)); }
+    { const char *badbytes[]={"i_out/p"}; s=good; s.depfile=NULL;
+      sfz_Build bb={0}; bb.p=&p; bb.o=(SF_Options){.bytes=badbytes,.nbytes=1}; bb.cache=sfz_dup("i_out");
+      bb.guard=sfz_dup("i_state_y.remote-pending"); assert(!sfz_declare(&bb,true)); if(bb.tasks) sfz_free(&bb); }
+    /* Temporal query argument guards. */
+    assert(sfz_query(NULL,false,NULL,NULL,0)==SF_ERROR);
+    { SF_Step q={0}; assert(sfz_query(&q,false,NULL,NULL,0)==SF_ERROR); q.no=1; assert(sfz_query(&q,false,NULL,NULL,0)==SF_ERROR);
+      const char *qout[]={"i_out/p"}; q.out=qout; q.ni=1; assert(sfz_query(&q,false,NULL,NULL,0)==SF_ERROR);
+      const char *qin[]={"i_src/missing"}; q.in=qin; assert(sfz_query(&q,false,NULL,NULL,0)==SF_ERROR);
+      const char *qin2[]={NULL}; q.in=qin2; assert(sfz_query(&q,false,NULL,NULL,0)==SF_ERROR);
+      const char *qin3[]={"i_out/p"}; q.in=qin3; (void)sfz_query(&q,false,NULL,NULL,0);
+    }
     puts("INTERNAL GUARDS OK");
     return 0;
 }
