@@ -141,6 +141,25 @@ def main():
         run([str(exe), "graph", "--current", "--local"], cwd=d); run([str(exe), "build", "--explain"], cwd=d)
         (d / "src/config.h").write_text("#define VALUE 7\n", encoding="ascii")
         run([str(exe), "build", "-k", "--group-output"], cwd=d); run([str(exe), "clean"], cwd=d)
+        invalid_cli = [
+            ["help", "--", "x"],
+            ["build", "--interval-ms=1"], ["build", "--rounds=1"],
+            ["build", "--launcher=foo"], ["build", "--executor-id=x"],
+            ["build", "--launcher=foo", "--executor-id=x", "--worker=local,1"],
+            ["build", "--ssh=/x"], ["build", "--ssh-config=/x"],
+            ["build", "--ssh=", "--worker=local,1"], ["build", "--ssh-config=", "--worker=local,1"],
+            ["distributed"],
+            ["help", "--launcher=foo", "--executor-id=x"],
+            ["help", "--worker=local,1", "--executor-id=x"],
+            ["help", "--cache-objects"],
+            ["build", "--group-output", "--launcher=foo", "--executor-id=x"],
+            ["build", "-k", "--worker=local,1", "--executor-id=x"],
+            ["build", "--color=rainbow"],
+        ]
+        for args in invalid_cli:
+            r = subprocess.run([str(exe)] + args, cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if r.returncode != 1:
+                raise RuntimeError(f"invalid CLI unexpectedly returned {r.returncode}: {args}")
         collect("cli_recipe", d)
 
         def pct(hit, total): return round(100.0 * hit / total, 2) if total else 0.0
