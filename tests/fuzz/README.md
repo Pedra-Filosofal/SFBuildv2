@@ -61,9 +61,10 @@ Corpus adicional:
 
 - `corpus/depfile/{basic,escapes}`;
 - `corpus/msvc_json/{basic,paths}`;
-- `corpus/checkpoint/{current-A,current-C,current-D,current-E,current-F,legacy-8}`
+- `corpus/checkpoint/{current-A,current-C,current-D,current-E,current-F,current-G,current-H,legacy-8}`
   — A/B antigos, C/D com descoberta compartilhada, E/F com dicionário internado,
-  namespace de basenames e projeções de ambiente, além do payload v8 de migração;
+  G/H com dicionário global de caminhos, namespace de basenames e projeções de
+  ambiente, além do payload v8 de migração;
 - `corpus/cli/{options,typos,graph}`.
 
 Seeds malformados adicionados para cobertura dirigida de wire/path:

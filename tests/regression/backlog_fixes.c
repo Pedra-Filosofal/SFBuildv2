@@ -54,6 +54,34 @@ static void arbitrary_includes(void) {
     shadow_case("bkdc","data.cfg",cc,0);
     free(cc);
 }
+static void has_include_negative_case(const char *tag, const char *cc, int use_cache) {
+    char src[64],obj[64],state[64],app[64],mainfile[96],optional[96];
+    snprintf(src,sizeof src,"%ssrc",tag); snprintf(obj,sizeof obj,"%sobj",tag);
+    snprintf(state,sizeof state,"%s.state",tag); snprintf(app,sizeof app,"%sapp.exe",tag);
+    snprintf(mainfile,sizeof mainfile,"%s/main.c",src);
+    snprintf(optional,sizeof optional,"%s/optional.h",src);
+    assert(sf_mkdirs(src));
+    put(mainfile,
+        "#if __has_include(\"optional.h\")\n"
+        "#include \"optional.h\"\n"
+        "#define VALUE 2\n"
+        "#else\n#define VALUE 1\n#endif\n"
+        "int main(void){return VALUE;}\n");
+    SF_Project p={.sources=src,.output=app,.objects=obj,.state=state,.cc=cc,
+                  .workers=2,.flags=SF_ARGS("-O0")};
+    assert(shadow_build(p,use_cache)==SF_EXECUTED);
+    assert(run_program(app)==1);
+    put(optional,"/* present */\n");
+    assert(shadow_build(p,use_cache)==SF_EXECUTED);
+    assert(run_program(app)==2);
+    assert(shadow_build(p,use_cache)!=SF_ERROR);
+}
+static void negative_has_include(void) {
+    char *cc=sf_find_cc(); assert(cc);
+    has_include_negative_case("bkh0",cc,0);
+    has_include_negative_case("bkh1",cc,1);
+    free(cc);
+}
 typedef struct { size_t starts,reuses; } Count;
 static void count_event(void *u, const SF_Event *e) {
     Count *c=u;
@@ -149,6 +177,7 @@ int main(int argc, char **argv) {
     assert(argc>=1 && argv[0] && argv[0][0]);
     sf_set_log(SF_LOG_QUIET);
     arbitrary_includes();
+    negative_has_include();
     project_environment();
     similar_groups_checkpoint(argv);
     cache_and_budget_contract();

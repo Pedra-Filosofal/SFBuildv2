@@ -376,11 +376,11 @@ legada, oráculo incremental, matriz de falhas, core conformance, `branch_guards
 de entradas inválidas, replay dos sete alvos de fuzz e receita CLI real, e faz
 união de linhas/branches pelo gcov. No Windows/GCC 16.2:
 
-- união: **5.106/6.541 linhas = 78,06%**; **4.500/7.018 branches = 64,12%**;
-- ganho sobre o primeiro baseline: **+719 linhas / +823 branches**;
-- `branch_guards.c`: 1.886 linhas e 1.315 branches únicos cobertos;
+- união: **5.142/6.605 linhas = 77,85%**; **4.544/7.144 branches = 63,61%**;
+- ganho sobre o primeiro baseline: **+755 linhas / +867 branches**;
+- `branch_guards.c`: 1.907 linhas e 1.322 branches únicos cobertos;
 - `internal_guards.c`: 457 linhas e 384 branches únicos (validation white-box);
-- teste legado isolado: 65,52% de linhas / 50,24% de branches;
+- teste legado isolado: 65,43% de linhas / 49,94% de branches;
 - relatório estruturado: `tests/coverage/windows-gcc.json`;
 - interpretação e metodologia: `tests/coverage/README.md`.
 
@@ -456,3 +456,16 @@ Regressões dedicadas em `tests/regression/reported_fixes.c` (CI Linux/macOS):
   terminador; projeções com mesmo conteúdo (inclusive listas vazias distintas)
   compartilham digest/entrada. O cache e o digest padrão são zerados no começo
   de `sfz_accept`, antes da revalidação independente.
+
+## SF-001 e SF-007 (2026-12-26)
+
+- **SF-001 — dependências negativas de `__has_include`:** durante o walk do
+  namespace, arquivos regulares são escaneados em busca de literais
+  `__has_include("x")`/`<x>` e `__has_include_next`. O basename consultado é
+  gravado no conjunto persistido G/H. Enquanto ausente ele não altera a
+  identidade; quando é criado, o hash do namespace muda e os consumidores são
+  invalidados. Regressão cobre incremental com e sem cache (1 → 2).
+- **SF-007 — caminhos internados no checkpoint:** formato G/H adiciona um
+  dicionário global de caminhos únicos e referências `uint32_t` por grupo.
+  Checkpoints A..H continuam legíveis. Cenário de 1.500 tarefas semelhantes
+  caiu de 31,5 MB para 13,2 MB; o caminho longo deixa de ser repetido por grupo.

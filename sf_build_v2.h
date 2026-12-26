@@ -3684,6 +3684,52 @@ static void sfz_namespace_sort_unique(SF_Paths *a) {
     }
     a->n = w;
 }
+/* __has_include("x") is a negative lookup until x appears. Dependency
+   writers usually list only present files, so record literal lookup operands
+   as namespace candidates. The next scan includes x if it starts existing. */
+static void sfz_namespace_scan_has_include(sfz_Build *b, const char *path,
+                                           const sf_priv_Stat *st) {
+    if (st->st_size <= 0 || st->st_size > 8 * 1024 * 1024) return;
+    FILE *f = sf_priv_fopen(path, "rb");
+    if (!f) return;
+    size_t cap = (size_t)st->st_size;
+    char *text = sf_priv_mem(NULL, cap + 1);
+    size_t n = fread(text, 1, cap, f);
+    fclose(f);
+    if (n != cap) { free(text); return; }
+    text[n] = 0;
+    static const char tag[] = "__has_include";
+    const char *p = text;
+    while ((p = strstr(p, tag))) {
+        char before = p == text ? 0 : p[-1];
+        int start_ok = !(before && (before == '_' || (before >= 'a' && before <= 'z') ||
+                                    (before >= 'A' && before <= 'Z') ||
+                                    (before >= '0' && before <= '9')));
+        if (!start_ok) { p += sizeof tag - 1; continue; }
+        const char *q = p + sizeof tag - 1;
+        if (!strncmp(q, "_next", 5)) q += 5;
+        else if (*q == '_') { p = q; continue; }
+        while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+        if (*q++ != '(') { p = q; continue; }
+        while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+        char close = *q == '"' ? '"' : *q == '<' ? '>' : 0;
+        if (!close) { p = q; continue; }
+        q++;
+        const char *e = strchr(q, close);
+        if (!e) break;
+        size_t len = (size_t)(e - q);
+        if (len && len < 4096) {
+            char name[4096];
+            memcpy(name, q, len);
+            name[len] = 0;
+            const char *base = sf_path_name(name);
+            if (sfz_depname(name) && base && *base)
+                SFZ_PUSH(&b->ns_cur, sfz_dup(base));
+        }
+        p = e + 1;
+    }
+    free(text);
+}
 static bool sfz_tree_observe(void *v, const char *p, const sf_priv_Stat *st, size_t depth,
                              bool *dir) {
     sfz_Tree *t = v;
@@ -3700,6 +3746,7 @@ static bool sfz_tree_observe(void *v, const char *p, const sf_priv_Stat *st, siz
                 sfz_num(&t->names, 0);
             }
             if (!t->b->ns_have_prev) SFZ_PUSH(&t->b->ns_cur, sfz_dup(base));
+            sfz_namespace_scan_has_include(t->b, p, st);
         }
     }
     sfz_text(&t->full, p);
@@ -5513,10 +5560,11 @@ static bool sfz_load(sfz_Build *b, bool clean) {
          magic[12] == 0;
     int version = ok ? (magic[11] == 'A' ? 10 : magic[11] == 'B' ? 11 :
                          magic[11] == 'C' ? 12 : magic[11] == 'D' ? 13 :
-                         magic[11] == 'E' ? 14 : magic[11] == 'F' ? 15 : magic[11] - '0') : 0;
+                         magic[11] == 'E' ? 14 : magic[11] == 'F' ? 15 :
+                         magic[11] == 'G' ? 16 : magic[11] == 'H' ? 17 : magic[11] - '0') : 0;
     uint32_t count = 0;
     sfz_Ids inventory = {0};
-    if (ok && version >= 5 && version <= 15) {
+    if (ok && version >= 5 && version <= 17) {
         ok = sfz_get32(&w, &count) && count <= 1000000;
         for (uint32_t i = 0; ok && i < count; i++) {
             char *p = sfz_getpath_reuse(&w, &scratch, &capacity);
@@ -5539,18 +5587,36 @@ static bool sfz_load(sfz_Build *b, bool clean) {
         }
         ok = ok && w.at == w.n;
     }
-    if (ok && version >= 8 && version <= 15) {
+    if (ok && version >= 8 && version <= 17) {
         uint32_t groups = 0, tasks = 0;
-        ok = sfz_get32(&w, &groups) && groups <= 1000000 && groups <= (w.n - w.at) / 9;
+        uint32_t npaths = 0;
+        size_t *path_table = NULL;
+        if (version >= 16) {
+            ok = sfz_get32(&w, &npaths) && npaths <= 1000000 && npaths <= (w.n - w.at) / 5;
+            if (ok && !clean) path_table = sf_priv_zero(npaths, sizeof *path_table);
+            for (uint32_t i = 0; ok && i < npaths; i++) {
+                char *p = sfz_getpath_reuse(&w, &scratch, &capacity);
+                ok = p && sfz_depname(p);
+                if (ok && path_table) path_table[i] = sfz_id(&b->files, p);
+            }
+        }
+        ok = ok && sfz_get32(&w, &groups) && groups <= 1000000 &&
+             groups <= (w.n - w.at) / (version >= 16 ? 8 : 9);
         size_t *map = ok && !clean ? sf_priv_zero((size_t)groups + 1, sizeof *map) : NULL;
         for (uint32_t i = 1; ok && i <= groups; i++) {
             sfz_Ids ids = {0};
             ok = sfz_get32(&w, &count) && count && count <= 1000000;
             for (uint32_t j = 0; ok && j < count; j++) {
-                char *p = sfz_getpath_reuse(&w, &scratch, &capacity);
-                ok = p && sfz_depname(p);
-                if (ok && map) {
-                    SFZ_PUSH(&ids, sfz_id(&b->files, p));
+                if (version >= 16) {
+                    uint32_t ref = 0;
+                    ok = sfz_get32(&w, &ref) && ref && ref <= npaths;
+                    if (ok && map) SFZ_PUSH(&ids, path_table[ref - 1]);
+                } else {
+                    char *p = sfz_getpath_reuse(&w, &scratch, &capacity);
+                    ok = p && sfz_depname(p);
+                    if (ok && map) {
+                        SFZ_PUSH(&ids, sfz_id(&b->files, p));
+                    }
                 }
             }
             if (ok && map)
@@ -5558,6 +5624,7 @@ static bool sfz_load(sfz_Build *b, bool clean) {
             else
                 free(ids.v);
         }
+        free(path_table);
         ok = ok && sfz_get32(&w, &tasks) && tasks <= 1000000 && sfz_take(&w, b->previous, 32);
         bool retain = ok && !clean && tasks == b->p->n;
         uint32_t *task_groups = ok && retain && (version == 12 || version == 13) ?
@@ -5574,7 +5641,7 @@ static bool sfz_load(sfz_Build *b, bool clean) {
                 if (task_groups) task_groups[i] = g;
             }
         }
-        if (ok && (version == 9 || version == 11 || version == 13 || version == 15)) {
+        if (ok && (version == 9 || version == 11 || version == 13 || version == 15 || version == 17)) {
             ok = sfz_get32(&w, &count) && count <= 1000000;
             for (uint32_t i = 0; ok && i < count; i++) {
                 char *p = sfz_getpath_reuse(&w, &scratch, &capacity);
@@ -5600,7 +5667,7 @@ static bool sfz_load(sfz_Build *b, bool clean) {
                valid but have no coordinate-level history for explanations. */
             uint32_t dtasks = 0;
             ok = sfz_get32(&w, &dtasks) &&
-                 (dtasks == tasks || ((version == 14 || version == 15) && dtasks == 0));
+                 (dtasks == tasks || (version >= 14 && dtasks == 0));
             if (ok && version < 12) {
                 /* A/B: every task repeats its complete diagnostic array. */
                 for (uint32_t i = 0; ok && i < dtasks; i++) {
@@ -5951,7 +6018,7 @@ static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
                 SFZ_PUSH(&b->ns_cur, sfz_dup(sf_path_name(
                     b->files.v[b->groups[g].ids.v[j]].path)));
     if (b->depfiles) sfz_namespace_sort_unique(&b->ns_cur);
-    sfz_write(&w, transport ? "SF-PROFILE-F" : "SF-PROFILE-E", 13);
+    sfz_write(&w, transport ? "SF-PROFILE-H" : "SF-PROFILE-G", 13);
     size_t count = 0;
     for (size_t i = 0; i < b->files.n; i++)
         count += b->files.v[i].inventory;
@@ -5969,14 +6036,26 @@ static bool sfz_save(sfz_Build *b, const sfz_Digest global) {
     for (size_t i = 1; i <= b->ng; i++)
         if (map[i])
             map[i] = ++count;
+    /* G/H intern all group paths in one dictionary; groups store only refs. */
+    size_t *file_ref = sf_priv_zero(b->files.n, sizeof *file_ref);
+    size_t npaths = 0;
+    for (size_t i = 1; i <= b->ng; i++) if (map[i]) {
+        sfz_Ids *ids = &b->groups[i - 1].ids;
+        for (size_t j = 0; j < ids->n; j++)
+            if (!file_ref[ids->v[j]]) file_ref[ids->v[j]] = ++npaths;
+    }
+    sfz_write32(&w, npaths);
+    for (size_t i = 0; i < b->files.n; i++)
+        if (file_ref[i]) sfz_writepath(&w, b->files.v[i].path);
     sfz_write32(&w, count);
     for (size_t i = 1; i <= b->ng; i++)
         if (map[i]) {
             sfz_Ids *ids = &b->groups[i - 1].ids;
             sfz_write32(&w, ids->n);
             for (size_t j = 0; j < ids->n; j++)
-                sfz_writepath(&w, b->files.v[ids->v[j]].path);
+                sfz_write32(&w, file_ref[ids->v[j]]);
         }
+    free(file_ref);
     sfz_write32(&w, b->p->n);
     sfz_write(&w, global, 32);
     for (size_t i = 0; i < b->p->n; i++) {

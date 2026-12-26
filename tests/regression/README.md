@@ -40,14 +40,17 @@ inicia servidores nem toca em estado externo ao diretório de execução.
 
 - **SF-001:** includes `"data"`, `"data.txt"` e `"data.cfg"` resolvidos em
   fallback; um homônimo criado em `src/` muda a resolução e o executável passa
-  de 1 para 2, inclusive com `--cache-objects`. O namespace E/F persiste o
+  de 1 para 2, inclusive com `--cache-objects`. O namespace G/H persiste o
   conjunto de basenames conhecidos; novos basenames irrelevantes são ignorados
   e uma sombra com basename já conhecido invalida, sem lista de extensões.
+  Também cobre `__has_include("optional.h")` falso: o scan registra o basename
+  consultado, e a criação de `optional.h` invalida o consumidor (incremental
+  passa de 1 para 2, com e sem cache).
 - **SF-003:** 32 tarefas com 1.023 dependências comuns + 1 exclusiva cada geram
   checkpoint válido (<1 MB) e três builds consecutivos (execução + dois reuses).
   Validação ampliada local: 1.500 tarefas/1.024 dependências idênticas e
-  1.500 tarefas/1.023 comuns+1 exclusiva passaram; o segundo caso gerou
-  **31.552.830 bytes** (antes excedia 64 MiB).
+  1.500 tarefas/1.023 comuns+1 exclusiva passaram; com G/H o segundo caso
+  gerou **13.161.202 bytes** (antes 31,5 MB e originalmente >64 MiB).
 - **SF-004:** grupos de descoberta são arrays imutáveis possuídos uma vez pelo
   grupo; tarefas guardam referência + índice hash. O teste de checkpoint
   compartilhado exercita `--explain` depois de recarregar e alterar a última
@@ -74,6 +77,11 @@ entries insert_ms current_lookup_ms old_index_build_ms old_lookup_ms
 SF-002 é coberto em `reported_fixes.c`: `put()` usa `fputs(...) >= 0`; escrita
 de depfile também verifica retorno. A suíte `run.sh` compila e executa os dois
 programas.
+
+- **SF-007:** formato G/H substitui caminhos repetidos dentro de cada grupo por
+  um dicionário global de caminhos (`uint32_t` refs); leitura de A..H
+  permanece compatível. 1.500 tarefas semelhantes passaram de 31,5 MB para
+  13,2 MB; caminhos longos deixam de multiplicar o custo por grupo.
 
 ### Follow-up SF-003 / SF-005
 
