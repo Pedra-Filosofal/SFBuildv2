@@ -4,11 +4,11 @@
   "note": "Union across independent instrumented programs; lines hit if any program executes them. Windows conditional code is included on Windows.",
   "union": {
     "lines_total": 6137,
-    "lines_hit": 4673,
-    "line_pct": 76.14,
+    "lines_hit": 4697,
+    "line_pct": 76.54,
     "branches_total": 6492,
-    "branches_taken": 4054,
-    "branch_pct": 62.45
+    "branches_taken": 4080,
+    "branch_pct": 62.85
   },
   "programs": {
     "legacy": {
@@ -16,8 +16,8 @@
       "lines_hit": 3980,
       "line_pct": 65.04,
       "branches_total": 6464,
-      "branches_taken": 3274,
-      "branch_pct": 50.65
+      "branches_taken": 3273,
+      "branch_pct": 50.63
     },
     "incremental": {
       "lines_total": 6119,
@@ -45,11 +45,11 @@
     },
     "api_guards": {
       "lines_total": 6119,
-      "lines_hit": 1770,
-      "line_pct": 28.93,
+      "lines_hit": 1844,
+      "line_pct": 30.14,
       "branches_total": 6464,
-      "branches_taken": 1242,
-      "branch_pct": 19.21
+      "branches_taken": 1294,
+      "branch_pct": 20.02
     },
     "internal_guards": {
       "lines_total": 6119,

@@ -13,6 +13,13 @@ static bool execute(void *u, size_t task, const SF_Step *s, SF_Process *p) { (vo
 static bool no_cancel(void *u) { (void)u; return false; }
 static bool provenance_visit(void *u, const SF_Provenance *r) { (void)u; (void)r; return true; }
 static SF_Expansion expand_stop(void *u, size_t i, SF_Stage *n) { (void)u; (void)i; (void)n; return SF_STAGE_END; }
+static SF_Expansion expand_bad(void *u, size_t i, SF_Stage *n) { (void)u; (void)i; (void)n; return (SF_Expansion)99; }
+static SF_Expansion expand_ntargets(void *u, size_t i, SF_Stage *n) {
+    (void)u; (void)i; n->options.ntargets=1; return SF_STAGE_NEXT;
+}
+static SF_Expansion expand_ntrees(void *u, size_t i, SF_Stage *n) {
+    (void)u; (void)i; n->options.ntrees=1; return SF_STAGE_NEXT;
+}
 static SF_Result native_visit_stop(const SF_Profile *p, void *u) { (void)p; (void)u; return SF_ERROR; }
 
 int main(void) {
@@ -84,6 +91,9 @@ int main(void) {
     assert(sf_recover_remote(NULL, NULL, NULL) == SF_ERROR);
     assert(sf_recover_remote("../escape", NULL, NULL) == SF_ERROR);
     assert(sf_stages(NULL, NULL, 0, false) == SF_ERROR);
+    assert(sf_stages(expand_bad, NULL, 1, false) == SF_ERROR);
+    assert(sf_stages(expand_ntargets, NULL, 1, false) == SF_ERROR);
+    assert(sf_stages(expand_ntrees, NULL, 1, false) == SF_ERROR);
 
     assert(sf_mkdirs("g_src")); assert(sf_mkdirs("g_out"));
     FILE *gf = fopen("g_src/in", "wb"); assert(gf && fputs("I", gf) >= 0 && !fclose(gf));
@@ -225,6 +235,18 @@ int main(void) {
     fclose(sink);
     (void)sfz_why_code((SF_Why)999); (void)sfz_coord_name((SF_Coordinate)999);
     (void)sfz_projection_name((SF_Projection)999);
+    /* Exercise report kinds that normal CLI recipe paths did not reach. */
+    sfz_Report report = {0};
+    report.stats = true;
+    SF_Event ev = {.reason=SF_REASON_MATCH,.diagnostic=SF_DIAG_ACCEPTANCE,.task=SIZE_MAX,
+                   .result=SF_REUSED,.message="other",.path="g_file",.related=NULL,.explanation=NULL};
+    {
+        static const SF_EventKind extra[] = {SF_EVENT_CHECKPOINT,SF_EVENT_END,SF_EVENT_DIAGNOSTIC,
+                                             SF_EVENT_CLEAN,SF_EVENT_RUN,SF_EVENT_PLAN};
+        for (size_t j=0;j<sizeof extra/sizeof *extra;j++) { ev.kind=extra[j]; sfz_report(&report,&ev); }
+        ev.kind=SF_EVENT_END; report.plan=true; sfz_report(&report,&ev);
+        ev.kind=SF_EVENT_PLAN; ev.reason=SF_REASON_CHANGED; ev.result=SF_PENDING; sfz_report(&report,&ev);
+    }
     puts("BRANCH GUARDS OK");
     return 0;
 }

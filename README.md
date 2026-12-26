@@ -376,9 +376,9 @@ legada, oráculo incremental, matriz de falhas, core conformance, `branch_guards
 de entradas inválidas, replay dos sete alvos de fuzz e receita CLI real, e faz
 união de linhas/branches pelo gcov. No Windows/GCC 16.2:
 
-- união: **4.673/6.137 linhas = 76,14%**; **4.054/6.492 branches = 62,45%**;
-- ganho sobre o primeiro baseline: **+286 linhas / +377 branches**;
-- `branch_guards.c`: 1.770 linhas e 1.242 branches únicos cobertos;
+- união: **4.697/6.137 linhas = 76,54%**; **4.080/6.492 branches = 62,85%**;
+- ganho sobre o primeiro baseline: **+310 linhas / +403 branches**;
+- `branch_guards.c`: 1.844 linhas e 1.294 branches únicos cobertos;
 - `internal_guards.c`: 331 linhas e 246 branches únicos (validation white-box).
 - teste legado isolado: 65,04% de linhas / 50,63% de branches;
 - relatório estruturado: `tests/coverage/windows-gcc.json`;
